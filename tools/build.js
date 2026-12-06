@@ -76,7 +76,7 @@ fs.writeFileSync(path.join(root, 'preview', 'preview.html'), check(index
 const docs = path.join(root, 'docs');
 fs.mkdirSync(docs, { recursive: true });
 fs.writeFileSync(path.join(docs, 'index.html'), check(index
-  .replace('<meta charset="utf-8">', '<meta charset="utf-8">\n<meta name="robots" content="noindex">\n<title>เคสส่งเบิกอะไหล่แล้ว</title>')
+  .replace('<meta charset="utf-8">', '<meta charset="utf-8">\n<meta name="robots" content="noindex">\n<title>สถานะส่งเบิก SC</title>')
   .replace("<?!= include_('Logo') ?>", 'logo.png')
   .replace(SHARED_BLOCK, '<script>\n' + ctx.shared + '\n</script>\n<script src="config.js"></script>\n<script src="demo-data.js"></script>'), 'docs'));
 fs.writeFileSync(path.join(docs, 'demo-data.js'), '// ข้อมูลสมมติ ใช้เมื่อยังไม่ได้ตั้ง EM_API_URL ใน config.js\n' + demoJs);

@@ -360,7 +360,7 @@ function doGet(e) {
   const action = e && e.parameter && e.parameter.action;
   if (action) return jsonOut_(action, e.parameter);
   return HtmlService.createTemplateFromFile('Index').evaluate()
-    .setTitle('สถานะส่งเบิกอะไหล่ SC')
+    .setTitle('สถานะส่งเบิก SC')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 
