@@ -1,0 +1,435 @@
+/**
+ * Web App สถานะ "ส่งเบิกอะไหล่แล้ว" (SC) — ดึงจาก API Data Center EM
+ *
+ * ดึงเฉพาะเคสที่สถานะปัจจุบันคือ "ส่งเบิกอะไหล่แล้ว" (ทุกประเภท) ทุกชั่วโมง
+ * จับคู่สาขากับชีต "Data ลูกค้า" (ชื่อย่อ / จังหวัด / เซลล์) แล้วเขียนทับชีต snapshot
+ * หน้าเว็บ (Index.html) อ่านจากชีต snapshot
+ *
+ * ตั้งค่าครั้งเดียว (ดูไฟล์ ติดตั้ง.md):
+ *   1) Script Properties → SA_KEY = เนื้อหาไฟล์ JSON key ของ service account ทั้งไฟล์
+ *   2) Run testConnection → probeTypes → refreshSnapshot → installTrigger
+ *   3) Deploy → New deployment → Web app
+ *
+ * ห้ามแปะ JSON key ลงในโค้ด — เก็บใน Script Properties เท่านั้น
+ */
+
+const BASE_URL = 'https://api.emmotor.co.th';
+const TARGET_STATUS_KEYWORD = 'ส่งเบิกอะไหล่แล้ว';
+const FALLBACK_STATUS = '3. ส่งเบิกอะไหล่แล้ว';   // ใช้เมื่ออ่าน status_list ไม่ได้
+
+// ค่า type จาก API → ชื่อที่แสดง (ถ้า probeTypes พบค่าอื่น ให้เพิ่มตรงนี้)
+const TYPE_LABELS = { claim: 'เคลม', repair: 'ซ่อม', order: 'ส่งอะไหล่' };
+const TYPE_ORDER = ['เคลม', 'ซ่อม', 'ส่งอะไหล่'];
+
+const CUSTOMER_SHEET = 'Data ลูกค้า';
+const SNAPSHOT_SHEET = 'snapshot';
+const UNMATCHED_SHEET = 'ไม่พบในไฟล์';
+const META_SHEET = 'meta';
+const UPDATE_EVERY_HOURS = 1;
+const OVERDUE_DAYS = 7;          // หน้าเว็บทำสีแดงเมื่อค้างเกินกี่วัน
+const PAGE_SIZE = 1000;
+const CLAIM_ID_CHUNK = 500;
+
+// คอลัมน์ของชีต snapshot (ไม่มีข้อมูลส่วนบุคคลลูกค้า)
+const SNAPSHOT_COLUMNS = [
+  'claim_id', 'type', 'abbr', 'branch_name', 'dealer_name', 'province', 'sales',
+  'problem_category', 'problem_subcategory', 'current_status', 'current_status_at',
+  'created_at', 'parts_count', 'parts',
+];
+
+// ================================================================ auth / http
+// (คัดลอกจาก em_apps_script.gs ของ skill em-api-dms — อย่าแก้ส่วนนี้)
+function getIdToken_() {
+  const cache = CacheService.getScriptCache();
+  const cached = cache.get('em_id_token');
+  if (cached) return cached;
+
+  const raw = PropertiesService.getScriptProperties().getProperty('SA_KEY');
+  if (!raw) throw new Error('ยังไม่ได้ตั้ง Script Property ชื่อ SA_KEY (เนื้อหาไฟล์ JSON key)');
+  const key = JSON.parse(raw);
+
+  const b64 = (bytesOrString) => Utilities.base64EncodeWebSafe(bytesOrString).replace(/=+$/, '');
+  const now = Math.floor(Date.now() / 1000);
+  const unsigned = b64(JSON.stringify({ alg: 'RS256', typ: 'JWT' })) + '.' + b64(JSON.stringify({
+    iss: key.client_email,
+    sub: key.client_email,
+    aud: 'https://oauth2.googleapis.com/token',
+    target_audience: BASE_URL,
+    iat: now,
+    exp: now + 3600,
+  }));
+  const signature = b64(Utilities.computeRsaSha256Signature(unsigned, key.private_key));
+
+  const res = UrlFetchApp.fetch('https://oauth2.googleapis.com/token', {
+    method: 'post',
+    payload: { grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: unsigned + '.' + signature },
+    muteHttpExceptions: true,
+  });
+  if (res.getResponseCode() !== 200) {
+    throw new Error('ขอ token ไม่ได้ (' + res.getResponseCode() + '): ' + res.getContentText());
+  }
+  const token = JSON.parse(res.getContentText()).id_token;
+  cache.put('em_id_token', token, 50 * 60);
+  return token;
+}
+
+function buildUrl_(path, params) {
+  const qs = Object.keys(params || {})
+    .filter((k) => params[k] !== undefined && params[k] !== null && params[k] !== '')
+    .map((k) => encodeURIComponent(k) + '=' + encodeURIComponent(params[k]))
+    .join('&');
+  return BASE_URL + path + (qs ? '?' + qs : '');
+}
+
+function emGet_(path, params) {
+  const url = buildUrl_(path, params);
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const res = UrlFetchApp.fetch(url, { headers: { Authorization: 'Bearer ' + getIdToken_() }, muteHttpExceptions: true });
+    const code = res.getResponseCode();
+    if (code === 200) return JSON.parse(res.getContentText());
+    if (code === 401 && attempt === 0) { CacheService.getScriptCache().remove('em_id_token'); continue; }
+    if (code >= 500) { Utilities.sleep(3000 * Math.pow(2, attempt)); continue; }
+    const body = res.getContentText();
+    throw new Error('HTTP ' + code + ' ที่ ' + path + ' — ' +
+      (body.trim().startsWith('{') ? body.slice(0, 300) : 'หน้า HTML: บัญชีนี้ยังไม่ได้รับสิทธิ์ หรือ token ผิด'));
+  }
+  throw new Error('เรียก ' + path + ' ไม่สำเร็จหลังลองซ้ำ');
+}
+
+// ดึงทุกหน้าจนครบ
+function fetchAllPages_(dataset, params) {
+  const rows = [];
+  for (let page = 1; ; page++) {
+    const body = emGet_('/v1/' + dataset, Object.assign({}, params, { page: page, page_size: PAGE_SIZE }));
+    rows.push.apply(rows, body.data || []);
+    if (!body.pagination || !body.pagination.has_next_page) return rows;
+  }
+}
+
+// ================================================================ pure logic (ทดสอบได้ด้วย Node)
+// ชื่อสาขาเทียบกันแบบไม่สนช่องว่างเกิน/ช่องว่างนำหน้า/อักขระล่องหน
+function normName_(s) {
+  return String(s === null || s === undefined ? '' : s)
+    .replace(/[​-‍﻿]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function typeOf_(claim) {
+  const t = String(claim.type || '').trim();
+  return TYPE_LABELS[t] || t || 'ไม่ระบุ';
+}
+
+// values = ข้อมูลชีต Data ลูกค้า (แถวแรกเป็นหัวตาราง) → { ชื่อสาขาที่ normalize: {abbr, province, sales} }
+function buildCustomerMap_(values) {
+  if (!values || !values.length) return {};
+  const head = values[0].map(normName_);
+  const col = (name) => head.indexOf(name);
+  const iName = col('ชื่อสาขา'), iAbbr = col('ชื่อย่อ'), iProv = col('จังหวัด'), iSales = col('เซลล์');
+  if (iName < 0 || iAbbr < 0) throw new Error('ชีต "' + CUSTOMER_SHEET + '" ต้องมีหัวคอลัมน์ "ชื่อสาขา" และ "ชื่อย่อ"');
+  const map = {};
+  for (let r = 1; r < values.length; r++) {
+    const name = normName_(values[r][iName]);
+    const abbr = normName_(values[r][iAbbr]);
+    if (!name || !abbr) continue;
+    map[name] = {
+      abbr: abbr,
+      province: iProv >= 0 ? normName_(values[r][iProv]) : '',
+      sales: iSales >= 0 ? normName_(values[r][iSales]) : '',
+    };
+  }
+  return map;
+}
+
+// parts → { claim_id: "รหัส ชื่อ ×จำนวน\n..." }
+function partsByClaim_(parts) {
+  const by = {};
+  (parts || []).slice()
+    .sort((a, b) => (a.claim_id - b.claim_id) || ((a.seq || 0) - (b.seq || 0)))
+    .forEach((p) => {
+      const line = [p.good_code, p.good_name].filter((x) => x).join(' ') + ' ×' + (p.qty === null || p.qty === undefined ? '' : p.qty);
+      (by[p.claim_id] = by[p.claim_id] || []).push(line);
+    });
+  Object.keys(by).forEach((k) => { by[k] = by[k].join('\n'); });
+  return by;
+}
+
+// รวม claims + parts + ไฟล์ชื่อย่อ → { rows: แถวของ snapshot, unmatched: [{branch_name, dealer_name, count}] }
+// จับคู่ด้วย branch_name ก่อน ถ้าไม่พบลอง dealer_name; ไม่พบทั้งคู่ = ไม่แสดงในหน้าเว็บ
+function buildSnapshotRows_(claims, parts, customerMap) {
+  const partText = partsByClaim_(parts);
+  const rows = [];
+  const unmatched = {};
+  (claims || []).forEach((c) => {
+    if (String(c.current_status || '').indexOf(TARGET_STATUS_KEYWORD) < 0) return;
+    const cust = customerMap[normName_(c.branch_name)] || customerMap[normName_(c.dealer_name)];
+    if (!cust) {
+      const k = normName_(c.branch_name) + '|' + normName_(c.dealer_name);
+      unmatched[k] = unmatched[k] || { branch_name: normName_(c.branch_name), dealer_name: normName_(c.dealer_name), count: 0 };
+      unmatched[k].count++;
+      return;
+    }
+    rows.push({
+      claim_id: c.claim_id,
+      type: typeOf_(c),
+      abbr: cust.abbr,
+      branch_name: normName_(c.branch_name),
+      dealer_name: normName_(c.dealer_name),
+      province: cust.province || normName_(c.branch_province) || 'ไม่ระบุ',
+      sales: cust.sales || 'ไม่ระบุ',
+      problem_category: c.problem_category || '',
+      problem_subcategory: c.problem_subcategory || '',
+      current_status: c.current_status || '',
+      current_status_at: c.current_status_at || '',
+      created_at: c.created_at || '',
+      parts_count: c.parts_count === null || c.parts_count === undefined ? '' : c.parts_count,
+      parts: partText[c.claim_id] || '',
+    });
+  });
+  const list = Object.keys(unmatched).map((k) => unmatched[k]).sort((a, b) => b.count - a.count);
+  return { rows: rows, unmatched: list };
+}
+
+// จำนวนวันเต็มตั้งแต่ iso จนถึง now (ms)
+function daysSince_(iso, now) {
+  const t = Date.parse(iso);
+  if (isNaN(t)) return null;
+  return Math.max(0, Math.floor((now - t) / 86400000));
+}
+
+// สรุปยอด (ใช้ทั้งฝั่งเซิร์ฟเวอร์ทดสอบ และฝั่งหน้าเว็บผ่าน toString) — rows ต้องมี type, abbr, province, sales, days
+function summarize_(rows, typeOrder) {
+  const blank = () => { const o = { total: 0, maxDays: 0, sumDays: 0, byType: {} }; typeOrder.forEach((t) => { o.byType[t] = 0; }); return o; };
+  const add = (o, r) => {
+    o.total++;
+    o.byType[r.type] = (o.byType[r.type] || 0) + 1;
+    if (r.days !== null && r.days !== undefined) { o.sumDays += r.days; if (r.days > o.maxDays) o.maxDays = r.days; }
+  };
+  const group = (field) => {
+    const g = {};
+    rows.forEach((r) => { const k = r[field] || 'ไม่ระบุ'; add(g[k] = g[k] || blank(), r); });
+    return Object.keys(g).map((k) => Object.assign({ key: k, avgDays: g[k].total ? g[k].sumDays / g[k].total : 0 }, g[k]))
+      .sort((a, b) => b.total - a.total || (a.key < b.key ? -1 : 1));
+  };
+  const all = blank();
+  rows.forEach((r) => add(all, r));
+  all.avgDays = all.total ? all.sumDays / all.total : 0;
+  return { all: all, byAbbr: group('abbr'), byProvince: group('province'), bySales: group('sales') };
+}
+
+// ช่วงอายุเคส (วันที่ค้างสถานะ) สำหรับกราฟ — [ชื่อ, ต่ำสุด, สูงสุด]
+const AGE_BUCKETS = [['0–3 วัน', 0, 3], ['4–7 วัน', 4, 7], ['8–14 วัน', 8, 14], ['15–30 วัน', 15, 30], ['มากกว่า 30 วัน', 31, Infinity]];
+
+function ageBuckets_(rows, buckets) {
+  return buckets.map((b) => ({
+    label: b[0], min: b[1], max: b[2],
+    count: rows.filter((r) => r.days !== null && r.days !== undefined && r.days >= b[1] && r.days <= b[2]).length,
+  }));
+}
+
+// ================================================================ sheets
+function writeTable_(name, columns, values) {
+  const ss = SpreadsheetApp.getActive();
+  const sh = ss.getSheetByName(name) || ss.insertSheet(name);
+  sh.clear();
+  sh.getRange(1, 1, 1, columns.length).setValues([columns]).setFontWeight('bold');
+  sh.setFrozenRows(1);
+  if (values.length) {
+    const range = sh.getRange(2, 1, values.length, columns.length);
+    range.setNumberFormat('@');     // เก็บเป็นข้อความ (กันเวลา ISO/รหัสถูกแปลง)
+    range.setValues(values);
+  }
+}
+
+function readCustomerMap_() {
+  const sh = SpreadsheetApp.getActive().getSheetByName(CUSTOMER_SHEET);
+  if (!sh) throw new Error('ไม่พบชีต "' + CUSTOMER_SHEET + '" — นำเข้าจากไฟล์ สถานะการส่งเบิก sc.xlsx ก่อน');
+  return buildCustomerMap_(sh.getDataRange().getValues());
+}
+
+function datasetInfo_() {
+  const me = emGet_('/v1/me', {});
+  const info = {};
+  (me.datasets || []).forEach((d) => { info[d.name] = d; });
+  return { me: me, info: info };
+}
+
+function targetStatuses_(info) {
+  if (!info['service.status_list']) return [FALLBACK_STATUS];
+  const names = {};
+  fetchAllPages_('service.status_list', {}).forEach((s) => {
+    if (String(s.status || '').indexOf(TARGET_STATUS_KEYWORD) >= 0) names[s.status] = true;
+  });
+  const list = Object.keys(names);
+  return list.length ? list : [FALLBACK_STATUS];
+}
+
+// ================================================================ run these
+function testConnection() {
+  const me = emGet_('/v1/me', {});
+  Logger.log('แผนก: ' + me.department + '  ผู้เรียก: ' + me.caller);
+  (me.datasets || []).forEach((d) => Logger.log(d.name + '  ตัวกรอง: ' + d.filters.join(', ')));
+}
+
+// ดูว่า "เคลม / ซ่อม / ส่งอะไหล่" แยกด้วยค่าอะไรใน API (ไม่แสดงข้อมูลลูกค้า)
+function probeTypes() {
+  const x = datasetInfo_();
+  if (x.info['service.status_list']) {
+    Logger.log('--- status_list ---');
+    fetchAllPages_('service.status_list', {}).forEach((s) => Logger.log(s.type + ' | ' + s.status));
+  }
+  const statuses = targetStatuses_(x.info);
+  Logger.log('สถานะเป้าหมาย: ' + statuses.join(' , '));
+  const claims = fetchAllPages_('service.claims', { current_status: statuses.join(',') });
+  const count = {};
+  claims.forEach((c) => {
+    const k = 'type=' + c.type + ' | claim_type=' + c.claim_type + ' | status=' + c.current_status;
+    count[k] = (count[k] || 0) + 1;
+  });
+  Logger.log('--- เคสสถานะเป้าหมาย ' + claims.length + ' ใบ ---');
+  Object.keys(count).sort().forEach((k) => Logger.log(count[k] + '  ' + k));
+}
+
+function refreshSnapshot() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(1000)) { Logger.log('มีการดึงข้อมูลอื่นทำงานอยู่ — ข้ามรอบนี้'); return; }
+  try { refreshSnapshotRun_(); } finally { lock.releaseLock(); }
+}
+
+function refreshSnapshotRun_() {
+  const started = Date.now();
+  const x = datasetInfo_();
+  const claimsInfo = x.info['service.claims'];
+  if (!claimsInfo) throw new Error('แผนกนี้ไม่มีสิทธิ์ตาราง service.claims — ขอสิทธิ์จากผู้ดูแลคลังข้อมูล');
+  if (claimsInfo.filters.indexOf('current_status') < 0) {
+    throw new Error('service.claims ของแผนกนี้ยังกรอง current_status ไม่ได้ — ขอสิทธิ์ตัวกรองจากผู้ดูแลคลังข้อมูล');
+  }
+
+  const customerMap = readCustomerMap_();
+  const statuses = targetStatuses_(x.info);
+  const claims = fetchAllPages_('service.claims', { current_status: statuses.join(',') });
+
+  let parts = [];
+  if (x.info['service.claim_parts']) {
+    const ids = claims.map((c) => c.claim_id);
+    for (let i = 0; i < ids.length; i += CLAIM_ID_CHUNK) {
+      parts = parts.concat(fetchAllPages_('service.claim_parts', { claim_id: ids.slice(i, i + CLAIM_ID_CHUNK).join(',') }));
+    }
+  } else {
+    Logger.log('ไม่มีสิทธิ์ service.claim_parts — ข้ามรายการอะไหล่');
+  }
+
+  const result = buildSnapshotRows_(claims, parts, customerMap);
+  writeTable_(SNAPSHOT_SHEET, SNAPSHOT_COLUMNS, result.rows.map((r) => SNAPSHOT_COLUMNS.map((c) => String(r[c]))));
+  writeTable_(UNMATCHED_SHEET, ['branch_name', 'dealer_name', 'จำนวนเคส'],
+    result.unmatched.map((u) => [u.branch_name, u.dealer_name, String(u.count)]));
+
+  const now = Utilities.formatDate(new Date(), 'Asia/Bangkok', "yyyy-MM-dd'T'HH:mm:ss'+07:00'");
+  writeTable_(META_SHEET, ['key', 'value'], [
+    ['updated_at', now],
+    ['statuses', statuses.join(' , ')],
+    ['claims_from_api', String(claims.length)],
+    ['shown', String(result.rows.length)],
+    ['unmatched_claims', String(claims.length - result.rows.length)],
+  ]);
+  Logger.log('ดึงจาก API ' + claims.length + ' เคส · แสดง ' + result.rows.length + ' · ไม่พบในไฟล์ชื่อย่อ ' +
+    (claims.length - result.rows.length) + ' (' + Math.round((Date.now() - started) / 1000) + ' วิ)');
+}
+
+function installTrigger() {
+  ScriptApp.getProjectTriggers()
+    .filter((t) => t.getHandlerFunction() === 'refreshSnapshot')
+    .forEach((t) => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('refreshSnapshot').timeBased().everyHours(UPDATE_EVERY_HOURS).create();
+  Logger.log('ตั้งแล้ว: refreshSnapshot ทุก ' + UPDATE_EVERY_HOURS + ' ชม.');
+}
+
+// ================================================================ web app
+// ?action=getData หรือ ?action=getTicketHistory&id=... → JSON (ให้หน้าเว็บบน GitHub Pages เรียก)
+// ไม่มี action → หน้าเว็บของ Apps Script เอง
+function doGet(e) {
+  const action = e && e.parameter && e.parameter.action;
+  if (action) return jsonOut_(action, e.parameter);
+  return HtmlService.createTemplateFromFile('Index').evaluate()
+    .setTitle('สถานะส่งเบิกอะไหล่ SC')
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+}
+
+function jsonOut_(action, params) {
+  let body;
+  try {
+    if (action === 'getData') body = getData();
+    else if (action === 'getTicketHistory') body = getTicketHistory(params.id);
+    else throw new Error('ไม่รู้จัก action: ' + action);
+  } catch (err) {
+    body = { error: String(err && err.message ? err.message : err) };
+  }
+  return ContentService.createTextOutput(JSON.stringify(body)).setMimeType(ContentService.MimeType.JSON);
+}
+
+// ฝังไฟล์ HTML อื่น (เช่น Logo) ลงในหน้า
+function include_(name) {
+  return HtmlService.createHtmlOutputFromFile(name).getContent();
+}
+
+// โค้ดฟังก์ชันสรุปยอด ส่งให้หน้าเว็บใช้ตัวเดียวกัน
+function sharedClientCode_() {
+  return [summarize_.toString(), ageBuckets_.toString(),
+    'const AGE_BUCKETS = ' + JSON.stringify(AGE_BUCKETS.map((b) => [b[0], b[1], b[2] === Infinity ? 1e9 : b[2]])) + ';',
+    'const TYPE_ORDER = ' + JSON.stringify(TYPE_ORDER) + ';',
+    'const OVERDUE_DAYS = ' + OVERDUE_DAYS + ';'].join('\n');
+}
+
+// ประวัติสถานะของ ticket เดียว (เรียกตอนเปิดรายละเอียด) — ไม่ส่งช่อง comment เพราะอาจมีข้อมูลลูกค้า
+function historyRows_(rows) {
+  return (rows || [])
+    .map((h) => ({
+      status: h.status || '', changed_at: h.changed_at || '',
+      changed_by: h.changed_by_name || '', responsible: h.responsible_name || '',
+      svo_no: h.svo_no || '', tracking_no: h.tracking_no || '',
+    }))
+    .sort((a, b) => (a.changed_at < b.changed_at ? -1 : a.changed_at > b.changed_at ? 1 : 0));
+}
+
+// เรียกจากหน้าเว็บ (google.script.run.getTicketHistory) — เปิดได้เฉพาะ ticket ที่อยู่ใน snapshot
+function getTicketHistory(claimId) {
+  const id = String(claimId || '').trim();
+  if (!/^\d+$/.test(id)) throw new Error('เลข ticket ไม่ถูกต้อง');
+  const sh = SpreadsheetApp.getActive().getSheetByName(SNAPSHOT_SHEET);
+  const last = sh ? sh.getLastRow() : 0;
+  const ids = last >= 2 ? sh.getRange(2, SNAPSHOT_COLUMNS.indexOf('claim_id') + 1, last - 1, 1).getValues().map((r) => String(r[0])) : [];
+  if (ids.indexOf(id) < 0) throw new Error('ไม่พบ ticket ' + id + ' ในรายการปัจจุบัน');
+
+  const cache = CacheService.getScriptCache();
+  const cached = cache.get('hist_' + id);
+  if (cached) return JSON.parse(cached);
+  let result;
+  try {
+    result = { rows: historyRows_(fetchAllPages_('service.claim_status_history', { claim_id: id })) };
+  } catch (e) {
+    if (/HTTP 404/.test(String(e.message))) result = { unavailable: true, rows: [] };   // แผนกไม่มีสิทธิ์ตารางนี้
+    else throw e;
+  }
+  cache.put('hist_' + id, JSON.stringify(result), 10 * 60);
+  return result;
+}
+
+// เรียกจากหน้าเว็บ (google.script.run.getData)
+function getData() {
+  const ss = SpreadsheetApp.getActive();
+  const sh = ss.getSheetByName(SNAPSHOT_SHEET);
+  const meta = {};
+  const msh = ss.getSheetByName(META_SHEET);
+  if (msh) msh.getDataRange().getValues().slice(1).forEach((r) => { meta[r[0]] = r[1]; });
+  if (!sh || sh.getLastRow() < 2) return { rows: [], meta: meta };
+  const values = sh.getDataRange().getValues();
+  const head = values[0];
+  const now = Date.now();
+  const rows = values.slice(1).map((v) => {
+    const r = {};
+    head.forEach((h, i) => { r[h] = v[i] === null || v[i] === undefined ? '' : String(v[i]); });
+    r.days = daysSince_(r.current_status_at, now);
+    return r;
+  });
+  return { rows: rows, meta: meta };
+}

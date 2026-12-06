@@ -1,0 +1,783 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<title>เคสส่งเบิกอะไหล่แล้ว</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --ink: #1E252B;
+    --ink-2: #5B6670;
+    --rule: #DDE2E6;
+    --tint: #F4F6F7;
+    --bar: #9AA4AD;
+    --late: #B3261E;
+    --pad: 32px;
+    --ease: cubic-bezier(.2, .7, .2, 1);
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; background: #fff; color: var(--ink);
+    font-family: 'IBM Plex Sans Thai', 'Noto Sans Thai', system-ui, sans-serif;
+    font-size: 15px; line-height: 1.6; font-variant-numeric: tabular-nums;
+  }
+  body.locked { overflow: hidden; }
+  :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  button, select, input { font: inherit; color: inherit; }
+  .wrap { max-width: 1280px; margin: 0 auto; padding: 0 var(--pad); }
+  .linkbtn { background: none; border: 0; padding: 0; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; font-size: 13px; }
+
+  /* ---------- header */
+  .top { border-bottom: 1px solid var(--rule); }
+  .top .wrap { display: flex; align-items: center; gap: 20px; min-height: 64px; }
+  .top img { height: 26px; display: block; }
+  .top h1 { margin: 0; font-size: 17px; font-weight: 600; }
+  .top .when { margin-left: auto; color: var(--ink-2); font-size: 13px; text-align: right; }
+
+  /* ---------- type strip */
+  .strip { display: grid; grid-template-columns: repeat(4, 1fr); border-bottom: 1px solid var(--rule); }
+  .strip button { appearance: none; background: none; border: 0; border-right: 1px solid var(--rule); text-align: left; padding: 22px 24px 18px; cursor: pointer; position: relative; }
+  .strip button:first-child { padding-left: 0; }
+  .strip button:last-child { border-right: 0; }
+  .strip button::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 3px; background: var(--ink); transform: scaleX(0); transform-origin: left; transition: transform .25s var(--ease); }
+  .strip button[aria-pressed="true"]::after { transform: scaleX(1); }
+  .strip button:hover .name { color: var(--ink); }
+  .strip .name { display: block; font-size: 14px; color: var(--ink-2); }
+  .strip button[aria-pressed="true"] .name { color: var(--ink); font-weight: 600; }
+  .strip .num { display: block; font-size: 44px; line-height: 1.1; font-weight: 500; margin: 4px 0 6px; }
+  .strip .late { display: block; font-size: 13px; color: var(--ink-2); }
+  .strip .late b { color: var(--late); font-weight: 600; }
+
+  /* ---------- filters */
+  .filters { padding: 20px 0; border-bottom: 1px solid var(--rule); }
+  .filters summary { display: none; }
+  .fgrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) 120px minmax(0, 1.4fr) auto; gap: 12px; align-items: end; }
+  .fgrid label { display: block; font-size: 13px; color: var(--ink-2); }
+  .fgrid select, .fgrid input { display: block; width: 100%; margin-top: 4px; height: 38px; padding: 0 10px; border: 1px solid var(--rule); border-radius: 6px; background: #fff; }
+  .fgrid select:hover, .fgrid input:hover { border-color: var(--ink-2); }
+  .fgrid .clear { height: 38px; padding: 0 4px; }
+
+  /* ---------- sections */
+  section.block { padding: 28px 0 8px; }
+  .bhead { display: flex; align-items: baseline; gap: 24px; flex-wrap: wrap; margin-bottom: 12px; }
+  .bhead h2 { margin: 0; font-size: 18px; font-weight: 600; }
+  .bhead .hint { color: var(--ink-2); font-size: 13px; }
+  .bhead .right { margin-left: auto; display: flex; gap: 16px; align-items: center; }
+  .seg { display: inline-flex; gap: 20px; }
+  .seg button { background: none; border: 0; padding: 2px 0; cursor: pointer; color: var(--ink-2); border-bottom: 2px solid transparent; }
+  .seg button[aria-pressed="true"] { color: var(--ink); border-bottom-color: var(--ink); font-weight: 500; }
+  .sortsel { height: 34px; border: 1px solid var(--rule); border-radius: 6px; padding: 0 8px; background: #fff; font-size: 14px; }
+
+  /* ---------- aging chart */
+  .age { display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; align-items: end; height: 190px; border-bottom: 1px solid var(--ink); position: relative; }
+  .age button { appearance: none; background: none; border: 0; padding: 0 4px; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; cursor: pointer; position: relative; }
+  .age .val { font-size: 15px; font-weight: 500; margin-bottom: 4px; transition: opacity .2s; }
+  .age .bar { width: min(72%, 96px); height: 0; background: var(--bar); border-radius: 4px 4px 0 0; transition: height .45s var(--ease), background-color .2s, opacity .2s; }
+  .age button.over .bar { background: #D99A94; }
+  .age button:hover .bar { opacity: .8; }
+  .age.has-pick button:not([aria-pressed="true"]) .bar { opacity: .35; }
+  .age.has-pick button:not([aria-pressed="true"]) .val { opacity: .5; }
+  .age-labels { display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; margin-top: 6px; font-size: 13px; color: var(--ink-2); text-align: center; }
+  .age-labels .over { color: var(--late); }
+  .tip { position: fixed; pointer-events: none; background: var(--ink); color: #fff; font-size: 13px; padding: 6px 10px; border-radius: 6px; white-space: nowrap; opacity: 0; transform: translate(-50%, -100%); transition: opacity .12s; z-index: 30; }
+  .tip.on { opacity: 1; }
+
+  /* ---------- tables */
+  .tscroll { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { padding: 10px 12px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--rule); }
+  th { font-size: 13px; font-weight: 500; color: var(--ink-2); white-space: nowrap; border-bottom-color: var(--ink); }
+  th:first-child, td:first-child { padding-left: 0; }
+  th:last-child, td:last-child { padding-right: 0; }
+  .n { text-align: right; }
+  .zero { color: #B8C0C7; }
+  tfoot td { font-weight: 600; border-bottom: 0; border-top: 1px solid var(--ink); }
+  th.sortable { cursor: pointer; }
+  th.sortable[aria-sort] { color: var(--ink); }
+  .clickrows tbody tr[data-key], .clickrows tbody tr[data-id] { cursor: pointer; }
+  .clickrows tbody tr[data-key]:hover td, .clickrows tbody tr[data-id]:hover td { background: var(--tint); }
+  #summary tbody tr[aria-selected="true"] td { background: var(--tint); font-weight: 600; }
+  #tickets tbody tr.current td { background: var(--tint); }
+  .share { display: block; height: 3px; background: var(--rule); margin-top: 6px; max-width: 160px; }
+  .share i { display: block; height: 100%; background: var(--ink-2); transform-origin: left; }
+  .intro .share i { animation: grow .7s var(--ease) both; }
+  @keyframes grow { from { transform: scaleX(0); } }
+
+  .late-n { color: var(--late); font-weight: 600; }
+  .col-type, .col-id, .col-days { white-space: nowrap; }
+  .parts { white-space: pre-line; font-size: 13px; color: var(--ink-2); }
+  .sub { display: block; font-size: 13px; color: var(--ink-2); }
+  .empty { padding: 40px 0; color: var(--ink-2); text-align: center; }
+  .error { display: none; margin: 16px 0 0; padding: 12px 16px; border-left: 3px solid var(--late); background: #FBEFEE; color: var(--late); }
+  .foot { padding: 32px 0 48px; color: var(--ink-2); font-size: 13px; }
+  .demo { margin: 16px 0 0; padding: 10px 14px; background: var(--tint); border-left: 3px solid var(--ink-2); font-size: 14px; }
+  .demo[hidden] { display: none; }
+
+  /* ---------- detail drawer */
+  .scrim { position: fixed; inset: 0; background: rgba(30, 37, 43, .32); opacity: 0; pointer-events: none; transition: opacity .22s; z-index: 40; }
+  .scrim.on { opacity: 1; pointer-events: auto; }
+  .drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(480px, 100%); background: #fff; z-index: 41; display: flex; flex-direction: column; transform: translateX(100%); transition: transform .26s var(--ease); box-shadow: -1px 0 0 var(--rule); visibility: hidden; }
+  .drawer.on { transform: none; visibility: visible; }
+  .dhead { padding: 18px 24px 14px; border-bottom: 1px solid var(--rule); display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; align-items: start; }
+  .dhead .tid { font-size: 13px; color: var(--ink-2); }
+  .dhead h3 { margin: 0; font-size: 22px; font-weight: 600; line-height: 1.3; }
+  .dhead .dtools { grid-row: 1 / span 2; grid-column: 2; display: flex; gap: 4px; }
+  .iconbtn { width: 36px; height: 36px; border: 1px solid var(--rule); background: #fff; border-radius: 6px; cursor: pointer; display: grid; place-items: center; font-size: 16px; line-height: 1; }
+  .iconbtn:hover:not(:disabled) { border-color: var(--ink-2); }
+  .iconbtn:disabled { opacity: .35; cursor: default; }
+  .dbody { flex: 1; overflow-y: auto; padding: 4px 24px 32px; }
+  .dbody.swap { animation: swap .22s var(--ease); }
+  @keyframes swap { from { opacity: 0; transform: translateY(6px); } }
+  .daysbig { display: flex; align-items: baseline; gap: 8px; padding: 18px 0 16px; border-bottom: 1px solid var(--rule); }
+  .daysbig b { font-size: 40px; font-weight: 500; line-height: 1; }
+  .daysbig.over b { color: var(--late); }
+  .daysbig span { color: var(--ink-2); }
+  .dl { display: grid; grid-template-columns: 120px 1fr; gap: 8px 16px; margin: 16px 0 0; }
+  .dl dt { color: var(--ink-2); font-size: 14px; }
+  .dl dd { margin: 0; }
+  .dsec { margin-top: 28px; }
+  .dsec h4 { margin: 0 0 8px; font-size: 15px; font-weight: 600; }
+  .ptable td, .ptable th { padding: 8px 0; }
+  .ptable td + td, .ptable th + th { padding-left: 12px; }
+  .timeline { list-style: none; margin: 0; padding: 0; }
+  .timeline li { position: relative; padding: 0 0 16px 22px; }
+  .timeline li::before { content: ''; position: absolute; left: 4px; top: 8px; width: 7px; height: 7px; border-radius: 50%; background: var(--bar); }
+  .timeline li::after { content: ''; position: absolute; left: 7px; top: 19px; bottom: -2px; width: 1px; background: var(--rule); }
+  .timeline li:last-child::after { display: none; }
+  .timeline li:last-child::before { background: var(--ink); }
+  .timeline .st { font-weight: 500; }
+  .timeline .meta { font-size: 13px; color: var(--ink-2); }
+  .muted { color: var(--ink-2); }
+
+  /* ---------- tablet */
+  @media (max-width: 1024px) {
+    :root { --pad: 24px; }
+    .fgrid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .fgrid .q { grid-column: span 2; }
+    .fgrid .clear { justify-self: start; }
+    .col-avg { display: none; }
+    #tickets .col-cat { display: none; }
+  }
+
+  /* ---------- mobile */
+  @media (max-width: 680px) {
+    :root { --pad: 16px; }
+    .top .wrap { min-height: 56px; gap: 12px; }
+    .top img { height: 22px; }
+    .top h1 { font-size: 15px; }
+    .top .when { font-size: 12px; }
+
+    .strip { grid-template-columns: repeat(2, 1fr); }
+    .strip button { padding: 14px 12px 12px; border-bottom: 1px solid var(--rule); }
+    .strip button:nth-child(odd) { padding-left: 0; }
+    .strip button:nth-child(2) { border-right: 0; }
+    .strip button:nth-child(3), .strip button:nth-child(4) { border-bottom: 0; }
+    .strip .num { font-size: 32px; }
+
+    .filters { padding: 0; }
+    .filters summary { display: flex; justify-content: space-between; padding: 14px 0; cursor: pointer; list-style: none; font-weight: 500; }
+    .filters summary::-webkit-details-marker { display: none; }
+    .filters summary .count { color: var(--ink-2); font-weight: 400; }
+    .filters[open] summary { border-bottom: 1px solid var(--rule); }
+    .fgrid { grid-template-columns: 1fr 1fr; padding: 14px 0 18px; }
+    .fgrid .q { grid-column: 1 / -1; }
+    .fgrid select, .fgrid input { height: 44px; }
+
+    .age { height: 150px; }
+    .age-labels { font-size: 12px; }
+    .bhead .right { margin-left: 0; width: 100%; justify-content: space-between; }
+    th, td { padding: 10px 8px; }
+    .col-avg, .col-max { display: none; }
+    #summary th.t, #summary td.t { padding-left: 4px; padding-right: 4px; }
+
+    #tickets thead { display: none; }
+    #tickets, #tickets tbody, #tickets tr, #tickets td { display: block; width: 100%; }
+    #tickets tr { display: grid; grid-template-columns: 1fr auto; column-gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--rule); }
+    #tickets td { border: 0; padding: 0; text-align: left; }
+    #tickets .col-id { font-weight: 600; }
+    #tickets .col-days { grid-column: 2; grid-row: 1 / span 2; text-align: right; }
+    #tickets .col-days::after { content: ' วัน'; font-size: 13px; color: var(--ink-2); font-weight: 400; }
+    #tickets .col-type, #tickets .col-abbr { display: none; }
+    #tickets .col-branch { grid-column: 1; }
+    #tickets .col-branch .sub { display: none; }
+    #tickets .col-where { grid-column: 1 / -1; font-size: 13px; color: var(--ink-2); }
+    #tickets .col-where .sub { display: inline; }
+    #tickets .col-where .sub::before { content: ', '; }
+    #tickets .col-cat { display: block; grid-column: 1 / -1; font-size: 13px; color: var(--ink-2); }
+    #tickets .col-parts { grid-column: 1 / -1; margin-top: 6px; }
+    #tickets .col-parts:empty { display: none; }
+    #tickets .mobile-meta { display: inline; }
+
+    /* รายละเอียด = แผ่นเลื่อนขึ้นจากด้านล่าง */
+    .drawer { top: auto; width: 100%; height: 92vh; height: 92dvh; border-radius: 12px 12px 0 0; transform: translateY(100%); box-shadow: 0 -1px 0 var(--rule); }
+    .dhead, .dbody { padding-left: 16px; padding-right: 16px; }
+    .dl { grid-template-columns: 104px 1fr; }
+  }
+  .mobile-meta { display: none; color: var(--ink-2); font-weight: 400; }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+  }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <img alt="EM" src="logo.png">
+    <h1>เคสส่งเบิกอะไหล่แล้ว</h1>
+    <div class="when"><span id="updated">กำลังโหลดข้อมูล</span><br><button class="linkbtn" id="btnReload">โหลดใหม่</button></div>
+  </div>
+</header>
+
+<main class="wrap">
+  <p class="demo" id="demo" hidden>นี่คือข้อมูลตัวอย่าง ยังไม่ได้เชื่อมกับระบบ EM</p>
+  <div class="error" id="error" role="alert"></div>
+
+  <div class="strip" id="strip" role="group" aria-label="เลือกประเภทงาน"></div>
+
+  <details class="filters" id="filters" open>
+    <summary><span>ตัวกรอง</span><span class="count" id="filterCount"></span></summary>
+    <div class="fgrid">
+      <label>ลูกค้า<select id="fAbbr"></select></label>
+      <label>จังหวัด<select id="fProvince"></select></label>
+      <label>เซลล์<select id="fSales"></select></label>
+      <label>ประเภท<select id="fType"></select></label>
+      <label>ค้างตั้งแต่ (วัน)<input type="number" id="fDays" min="0" inputmode="numeric" placeholder="0"></label>
+      <label class="q">ค้นหา<input type="search" id="fText" placeholder="เลข ticket, สาขา หรืออะไหล่"></label>
+      <button class="linkbtn clear" id="btnClear">ล้างตัวกรอง</button>
+    </div>
+  </details>
+
+  <section class="block" aria-labelledby="hAge">
+    <div class="bhead">
+      <h2 id="hAge">ค้างมานานแค่ไหน</h2>
+      <span class="hint" id="ageHint">แตะแท่งเพื่อดูเฉพาะช่วงนั้น</span>
+    </div>
+    <div class="age" id="age" role="group" aria-label="จำนวนเคสตามจำนวนวันที่ค้าง"></div>
+    <div class="age-labels" id="ageLabels" aria-hidden="true"></div>
+  </section>
+
+  <section class="block" aria-labelledby="hSummary">
+    <div class="bhead">
+      <h2 id="hSummary">สรุป</h2>
+      <div class="seg" id="groupSeg" role="group" aria-label="สรุปตาม">
+        <button data-group="abbr" aria-pressed="true">ตามลูกค้า</button>
+        <button data-group="province" aria-pressed="false">ตามจังหวัด</button>
+        <button data-group="sales" aria-pressed="false">ตามเซลล์</button>
+      </div>
+      <span class="hint">แตะแถวเพื่อดูเฉพาะรายการนั้น</span>
+    </div>
+    <div class="tscroll"><table id="summary" class="clickrows"></table></div>
+  </section>
+
+  <section class="block" id="ticketBlock" aria-labelledby="ticketTitle">
+    <div class="bhead">
+      <h2 id="ticketTitle">รายการเคส</h2>
+      <div class="right">
+        <label class="hint">เรียงตาม
+          <select class="sortsel" id="sortSel">
+            <option value="days:-1">ค้างนานสุดก่อน</option>
+            <option value="days:1">ค้างน้อยสุดก่อน</option>
+            <option value="claim_id:-1">Ticket ใหม่สุดก่อน</option>
+            <option value="abbr:1">ลูกค้า ก–ฮ</option>
+            <option value="province:1">จังหวัด ก–ฮ</option>
+          </select>
+        </label>
+        <button class="linkbtn" id="btnCsv">ดาวน์โหลด CSV</button>
+      </div>
+    </div>
+    <div class="tscroll"><table id="tickets" class="clickrows"></table></div>
+  </section>
+
+  <p class="foot" id="foot"></p>
+</main>
+
+<div class="tip" id="tip" role="tooltip"></div>
+<div class="scrim" id="scrim"></div>
+<aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-labelledby="dTitle" aria-hidden="true">
+  <div class="dhead">
+    <div class="tid" id="dTid"></div>
+    <h3 id="dTitle"></h3>
+    <div class="dtools">
+      <button class="iconbtn" id="dPrev" aria-label="เคสก่อนหน้า" title="เคสก่อนหน้า (←)">‹</button>
+      <button class="iconbtn" id="dNext" aria-label="เคสถัดไป" title="เคสถัดไป (→)">›</button>
+      <button class="iconbtn" id="dClose" aria-label="ปิด" title="ปิด (Esc)">✕</button>
+    </div>
+  </div>
+  <div class="dbody" id="dBody"></div>
+</aside>
+
+<script>
+function summarize_(rows, typeOrder) {
+  const blank = () => { const o = { total: 0, maxDays: 0, sumDays: 0, byType: {} }; typeOrder.forEach((t) => { o.byType[t] = 0; }); return o; };
+  const add = (o, r) => {
+    o.total++;
+    o.byType[r.type] = (o.byType[r.type] || 0) + 1;
+    if (r.days !== null && r.days !== undefined) { o.sumDays += r.days; if (r.days > o.maxDays) o.maxDays = r.days; }
+  };
+  const group = (field) => {
+    const g = {};
+    rows.forEach((r) => { const k = r[field] || 'ไม่ระบุ'; add(g[k] = g[k] || blank(), r); });
+    return Object.keys(g).map((k) => Object.assign({ key: k, avgDays: g[k].total ? g[k].sumDays / g[k].total : 0 }, g[k]))
+      .sort((a, b) => b.total - a.total || (a.key < b.key ? -1 : 1));
+  };
+  const all = blank();
+  rows.forEach((r) => add(all, r));
+  all.avgDays = all.total ? all.sumDays / all.total : 0;
+  return { all: all, byAbbr: group('abbr'), byProvince: group('province'), bySales: group('sales') };
+}
+function ageBuckets_(rows, buckets) {
+  return buckets.map((b) => ({
+    label: b[0], min: b[1], max: b[2],
+    count: rows.filter((r) => r.days !== null && r.days !== undefined && r.days >= b[1] && r.days <= b[2]).length,
+  }));
+}
+const AGE_BUCKETS = [["0–3 วัน",0,3],["4–7 วัน",4,7],["8–14 วัน",8,14],["15–30 วัน",15,30],["มากกว่า 30 วัน",31,1000000000]];
+const TYPE_ORDER = ["เคลม","ซ่อม","ส่งอะไหล่"];
+const OVERDUE_DAYS = 7;
+</script>
+<script src="config.js"></script>
+<script src="demo-data.js"></script>
+<script>
+(function () {
+  const GROUP_LABEL = { abbr: 'ลูกค้า', province: 'จังหวัด', sales: 'เซลล์' };
+  const FILTER_OF_GROUP = { abbr: 'fAbbr', province: 'fProvince', sales: 'fSales' };
+  const SHORT = { 'เคลม': 'เคลม', 'ซ่อม': 'ซ่อม', 'ส่งอะไหล่': 'อะไหล่' };
+  const FILTER_IDS = ['fType', 'fAbbr', 'fProvince', 'fSales', 'fDays', 'fText'];
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const fmt = (n) => Number(n || 0).toLocaleString('th-TH');
+  const isLate = (d) => (d || 0) > OVERDUE_DAYS;
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const fmtDate = (iso) => {
+    if (!iso) return '-';
+    const d = new Date(iso);
+    return isNaN(d) ? iso : d.toLocaleString('th-TH', { day: 'numeric', month: 'short', year: '2-digit', hour: '2-digit', minute: '2-digit' }) + ' น.';
+  };
+
+  let ROWS = [], TYPES = TYPE_ORDER.slice(), group = 'abbr', sortKey = 'days', sortDir = -1;
+  let ageIdx = -1, firstRender = true, listOrder = [], openId = null, lastFocus = null;
+  const HISTORY = {};
+
+  // ---------- มือถือ: พับตัวกรองไว้ · จอใหญ่: เปิดเสมอ
+  const mq = window.matchMedia('(max-width: 680px)');
+  const syncFilters = () => { if (mq.matches) $('filters').removeAttribute('open'); else $('filters').setAttribute('open', ''); };
+  syncFilters();
+  mq.addEventListener('change', syncFilters);
+
+  // ---------- ตัวเลขนับขึ้น/ลง (ตอบสนองเมื่อข้อมูลเปลี่ยน)
+  function tween(el, to, ms) {
+    const from = Number(el.dataset.v || 0);
+    el.dataset.v = to;
+    if (reduceMotion.matches || from === to) { el.textContent = fmt(to); return; }
+    const t0 = performance.now();
+    const step = (t) => {
+      const p = Math.min(1, (t - t0) / ms), e = 1 - Math.pow(1 - p, 3);
+      el.textContent = fmt(Math.round(from + (to - from) * e));
+      if (p < 1 && el.dataset.v == to) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+
+  // ---------- แหล่งข้อมูล: ใน Apps Script ใช้ google.script.run · บน GitHub Pages ใช้ EM_API_URL (config.js) · ไม่มีทั้งคู่ = ข้อมูลตัวอย่าง
+  const IN_APPS_SCRIPT = !!(window.google && google.script && google.script.run);
+  const API_URL = String(window.EM_API_URL || '').trim();
+  const DEMO = !IN_APPS_SCRIPT && !API_URL && !!window.__MOCK_DATA__;
+
+  function api(name, arg) {
+    return new Promise((resolve, reject) => {
+      if (IN_APPS_SCRIPT) {
+        const r = google.script.run.withSuccessHandler(resolve).withFailureHandler(reject);
+        return arg === undefined ? r[name]() : r[name](arg);
+      }
+      if (API_URL) {
+        const url = API_URL + (API_URL.indexOf('?') < 0 ? '?' : '&') + 'action=' + encodeURIComponent(name) +
+          (arg === undefined ? '' : '&id=' + encodeURIComponent(arg));
+        return fetch(url, { redirect: 'follow' })
+          .then((res) => { if (!res.ok) throw new Error('เซิร์ฟเวอร์ตอบ ' + res.status); return res.json(); })
+          .then((j) => (j && j.error ? reject(new Error(j.error)) : resolve(j)))
+          .catch((e) => reject(new Error(e.message === 'Failed to fetch' ? 'เชื่อมต่อ Apps Script ไม่ได้ ตรวจว่า Deploy เป็น Anyone และ URL ลงท้าย /exec' : e.message)));
+      }
+      if (DEMO) {
+        const res = name === 'getData' ? window.__MOCK_DATA__ : window.__MOCK_HISTORY__(arg);
+        return setTimeout(() => resolve(res), name === 'getData' ? 150 : 350);
+      }
+      reject(new Error('ยังไม่ได้ตั้งค่า EM_API_URL ใน config.js'));
+    });
+  }
+
+  if (DEMO) $('demo').hidden = false;
+
+  // ---------- data
+  function load() {
+    $('updated').textContent = 'กำลังโหลดข้อมูล';
+    api('getData').then(onData, onError);
+  }
+
+  function onError(err) {
+    $('error').style.display = 'block';
+    $('error').textContent = 'โหลดข้อมูลไม่สำเร็จ: ' + (err && err.message ? err.message : err) + ' — กด "โหลดใหม่" หรือแจ้งผู้ดูแลระบบ';
+    $('updated').textContent = '';
+  }
+
+  function onData(data) {
+    $('error').style.display = 'none';
+    ROWS = data.rows || [];
+    TYPES = TYPE_ORDER.concat(Array.from(new Set(ROWS.map((r) => r.type))).filter((t) => TYPE_ORDER.indexOf(t) < 0));
+    const u = data.meta && data.meta.updated_at;
+    $('updated').textContent = u ? 'ข้อมูล ณ ' + new Date(u).toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + ' น.' : 'ยังไม่มีข้อมูล';
+    $('foot').textContent = u
+      ? 'ดึงจาก EMTogether อัตโนมัติทุกชั่วโมง แสดงเฉพาะเคสที่สถานะปัจจุบันคือ “ส่งเบิกอะไหล่แล้ว” และสาขาที่อยู่ในรายชื่อลูกค้า สีแดงคือค้างเกิน ' + OVERDUE_DAYS + ' วัน'
+      : 'ยังไม่มีข้อมูล ให้ผู้ดูแลระบบรัน refreshSnapshot ใน Apps Script';
+    fillSelect('fType', TYPES);
+    fillSelect('fAbbr', uniq('abbr'));
+    fillSelect('fProvince', uniq('province'));
+    fillSelect('fSales', uniq('sales'));
+    render();
+  }
+
+  function uniq(f) { return Array.from(new Set(ROWS.map((r) => r[f] || 'ไม่ระบุ'))).sort((a, b) => a.localeCompare(b, 'th')); }
+
+  function fillSelect(id, values) {
+    const el = $(id), cur = el.value;
+    el.innerHTML = '<option value="">ทั้งหมด</option>' + values.map((v) => '<option>' + esc(v) + '</option>').join('');
+    if (values.indexOf(cur) >= 0) el.value = cur;
+  }
+
+  // skip: 'type' = ไม่กรองประเภท (แถบตัวเลขบนสุด) · 'age' = ไม่กรองช่วงอายุ (กราฟ)
+  function filtered(skip) {
+    const t = $('fType').value, a = $('fAbbr').value, p = $('fProvince').value, s = $('fSales').value;
+    const d = Number($('fDays').value || 0), q = $('fText').value.trim().toLowerCase();
+    const b = ageIdx >= 0 ? AGE_BUCKETS[ageIdx] : null;
+    return ROWS.filter((r) =>
+      (skip === 'type' || !t || r.type === t) &&
+      (!a || (r.abbr || 'ไม่ระบุ') === a) &&
+      (!p || (r.province || 'ไม่ระบุ') === p) &&
+      (!s || (r.sales || 'ไม่ระบุ') === s) &&
+      (!d || (r.days || 0) >= d) &&
+      (skip === 'age' || !b || (r.days !== null && r.days >= b[1] && r.days <= b[2])) &&
+      (!q || [r.claim_id, r.branch_name, r.dealer_name, r.parts, r.problem_category].join(' ').toLowerCase().indexOf(q) >= 0));
+  }
+
+  function render() {
+    renderStrip(filtered('type'));
+    renderAge(filtered('age'));
+    const rows = filtered();
+    renderSummary(rows);
+    renderTickets(rows);
+    const active = FILTER_IDS.filter((id) => $(id).value).length + (ageIdx >= 0 ? 1 : 0);
+    $('filterCount').textContent = active ? 'ใช้อยู่ ' + active + ' รายการ' : 'ทั้งหมด';
+    firstRender = false;
+  }
+
+  // ---------- แถบประเภท (สร้างครั้งเดียว แล้วอัปเดตตัวเลข)
+  function renderStrip(rows) {
+    const strip = $('strip');
+    if (!strip.children.length) {
+      strip.innerHTML = [['', 'ทั้งหมด']].concat(TYPE_ORDER.map((t) => [t, t])).map((x) =>
+        '<button type="button" data-type="' + esc(x[0]) + '"><span class="name">' + esc(x[1]) + '</span><span class="num" data-v="0">0</span><span class="late"></span></button>').join('');
+    }
+    const sel = $('fType').value;
+    Array.from(strip.children).forEach((btn) => {
+      const type = btn.dataset.type;
+      const list = type ? rows.filter((r) => r.type === type) : rows;
+      const late = list.filter((r) => isLate(r.days)).length;
+      btn.setAttribute('aria-pressed', String(sel === type));
+      tween(btn.querySelector('.num'), list.length, firstRender ? 900 : 350);
+      btn.querySelector('.late').innerHTML = late ? 'ค้างเกิน ' + OVERDUE_DAYS + ' วัน <b>' + fmt(late) + '</b>' : 'ไม่มีเคสค้างนาน';
+    });
+  }
+
+  // ---------- กราฟอายุเคส
+  function renderAge(rows) {
+    const box = $('age');
+    const data = ageBuckets_(rows, AGE_BUCKETS);
+    if (!box.children.length) {
+      box.innerHTML = data.map((b, i) =>
+        '<button type="button" data-i="' + i + '" class="' + (b.min > OVERDUE_DAYS ? 'over' : '') + '"><span class="val" data-v="0">0</span><span class="bar"></span></button>').join('');
+      $('ageLabels').innerHTML = data.map((b) => '<span class="' + (b.min > OVERDUE_DAYS ? 'over' : '') + '">' +
+        esc(b.max >= 1e9 ? b.min - 1 + '+ วัน' : b.label) + '</span>').join('');
+    }
+    const max = Math.max(1, ...data.map((b) => b.count));
+    const barMax = Math.max(40, box.clientHeight - 34);   // เว้นที่ให้ตัวเลขบนแท่ง
+    const total = data.reduce((s, b) => s + b.count, 0);
+    box.classList.toggle('has-pick', ageIdx >= 0);
+    Array.from(box.children).forEach((btn, i) => {
+      const b = data[i];
+      const h = b.count ? Math.max(4, Math.round(b.count / max * barMax)) : 0;
+      const bar = btn.querySelector('.bar');
+      if (firstRender && !reduceMotion.matches) {
+        bar.style.transitionDelay = (i * 60) + 'ms';
+        requestAnimationFrame(() => requestAnimationFrame(() => { bar.style.height = h + 'px'; }));
+        setTimeout(() => { bar.style.transitionDelay = ''; }, 900);
+      } else {
+        bar.style.height = h + 'px';
+      }
+      tween(btn.querySelector('.val'), b.count, firstRender ? 900 : 350);
+      btn.setAttribute('aria-pressed', String(ageIdx === i));
+      btn.setAttribute('aria-label', b.label + ' ' + b.count + ' เคส');
+      btn.dataset.tip = b.label + ': ' + fmt(b.count) + ' เคส' + (total ? ' (' + Math.round(b.count / total * 100) + '%)' : '');
+    });
+    $('ageHint').textContent = ageIdx >= 0 ? 'กำลังดูเฉพาะ ' + AGE_BUCKETS[ageIdx][0] + ' แตะแท่งเดิมเพื่อดูทั้งหมด' : 'แตะแท่งเพื่อดูเฉพาะช่วงนั้น';
+  }
+
+  // ---------- ตารางสรุป
+  function renderSummary(rows) {
+    const s = summarize_(rows, TYPES);
+    const list = group === 'abbr' ? s.byAbbr : group === 'province' ? s.byProvince : s.bySales;
+    const selected = $(FILTER_OF_GROUP[group]).value;
+    const top = list.length ? list[0].total : 0;
+    const num = (n, cls) => '<td class="n ' + (cls || '') + (n ? '' : ' zero') + '">' + fmt(n) + '</td>';
+    let html = '<thead><tr><th>' + GROUP_LABEL[group] + '</th>' +
+      TYPES.map((t) => '<th class="n t">' + esc(SHORT[t] || t) + '</th>').join('') +
+      '<th class="n">รวม</th><th class="n col-avg">ค้างเฉลี่ย</th><th class="n col-max">ค้างนานสุด</th></tr></thead><tbody>';
+    if (!list.length) html += '<tr><td colspan="' + (TYPES.length + 4) + '" class="empty">ไม่พบเคสตามตัวกรองนี้ ลองล้างตัวกรอง</td></tr>';
+    list.forEach((g) => {
+      html += '<tr tabindex="0" data-key="' + esc(g.key) + '" aria-selected="' + (g.key === selected) + '">' +
+        '<td>' + esc(g.key) + '<span class="share" aria-hidden="true"><i style="width:' + (top ? Math.round(g.total / top * 100) : 0) + '%"></i></span></td>' +
+        TYPES.map((t) => num(g.byType[t] || 0, 't')).join('') +
+        '<td class="n"><b>' + fmt(g.total) + '</b></td>' +
+        '<td class="n col-avg">' + g.avgDays.toFixed(1) + ' วัน</td>' +
+        '<td class="n col-max' + (isLate(g.maxDays) ? ' late-n' : '') + '">' + fmt(g.maxDays) + ' วัน</td></tr>';
+    });
+    html += '</tbody>';
+    if (list.length > 1) {
+      html += '<tfoot><tr><td>รวม</td>' + TYPES.map((t) => num(s.all.byType[t] || 0, 't')).join('') +
+        '<td class="n">' + fmt(s.all.total) + '</td><td class="n col-avg">' + s.all.avgDays.toFixed(1) + ' วัน</td>' +
+        '<td class="n col-max">' + fmt(s.all.maxDays) + ' วัน</td></tr></tfoot>';
+    }
+    const t = $('summary');
+    t.innerHTML = html;
+    t.classList.toggle('intro', firstRender);
+  }
+
+  // ---------- รายการเคส
+  const TICKET_COLS = [
+    ['claim_id', 'Ticket', 'n col-id'], ['type', 'ประเภท', 'col-type'], ['abbr', 'ลูกค้า', 'col-abbr'],
+    ['branch_name', 'สาขา', 'col-branch'], ['province', 'จังหวัด / เซลล์', 'col-where'],
+    ['problem_category', 'หมวดปัญหา', 'col-cat'], ['days', 'ค้าง (วัน)', 'n col-days'], ['parts', 'อะไหล่ที่ขอเบิก', 'col-parts'],
+  ];
+
+  function renderTickets(rows) {
+    const sorted = rows.slice().sort((a, b) => {
+      const x = a[sortKey], y = b[sortKey], nx = Number(x), ny = Number(y);
+      const c = (x !== '' && y !== '' && !isNaN(nx) && !isNaN(ny)) ? nx - ny : String(x || '').localeCompare(String(y || ''), 'th');
+      return c * sortDir;
+    });
+    listOrder = sorted.map((r) => String(r.claim_id));
+    $('ticketTitle').textContent = 'รายการเคส ' + fmt(rows.length) + ' รายการ';
+    let html = '<thead><tr>' + TICKET_COLS.map((c) => {
+      const sortable = c[0] !== 'parts';
+      return '<th class="' + c[2] + (sortable ? ' sortable' : '') + '"' + (sortable ? ' data-sort="' + c[0] + '"' : '') +
+        (sortKey === c[0] ? ' aria-sort="' + (sortDir < 0 ? 'descending' : 'ascending') + '"' : '') + '>' +
+        c[1] + (sortKey === c[0] ? (sortDir < 0 ? ' ↓' : ' ↑') : '') + '</th>';
+    }).join('') + '</tr></thead><tbody>';
+    if (!sorted.length) html += '<tr><td colspan="' + TICKET_COLS.length + '" class="empty">ไม่พบเคสตามตัวกรองนี้ ลองล้างตัวกรอง</td></tr>';
+    sorted.forEach((r) => {
+      html += '<tr tabindex="0" data-id="' + esc(r.claim_id) + '" class="' + (String(r.claim_id) === openId ? 'current' : '') + '" aria-label="เปิดรายละเอียด ticket ' + esc(r.claim_id) + '">' +
+        '<td class="n col-id">' + esc(r.claim_id) + ' <span class="mobile-meta">' + esc(r.type) + ', ' + esc(r.abbr) + '</span></td>' +
+        '<td class="col-type">' + esc(r.type) + '</td>' +
+        '<td class="col-abbr">' + esc(r.abbr) + '</td>' +
+        '<td class="col-branch">' + esc(r.branch_name) + (r.dealer_name && r.dealer_name !== r.branch_name ? '<span class="sub">' + esc(r.dealer_name) + '</span>' : '') + '</td>' +
+        '<td class="col-where">' + esc(r.province) + '<span class="sub">เซลล์ ' + esc(r.sales) + '</span></td>' +
+        '<td class="col-cat">' + esc(r.problem_category) + (r.problem_subcategory ? '<span class="sub">' + esc(r.problem_subcategory) + '</span>' : '') + '</td>' +
+        '<td class="n col-days' + (isLate(r.days) ? ' late-n' : '') + '">' + (r.days === null || r.days === undefined ? '-' : fmt(r.days)) + '</td>' +
+        '<td class="col-parts parts">' + esc(r.parts) + '</td></tr>';
+    });
+    $('tickets').innerHTML = html + '</tbody>';
+    $('sortSel').value = sortKey + ':' + sortDir;
+  }
+
+  // ---------- รายละเอียดเคส
+  function parseParts(text) {
+    return String(text || '').split('\n').filter((x) => x).map((line) => {
+      const i = line.lastIndexOf(' ×');
+      const head = i >= 0 ? line.slice(0, i) : line, qty = i >= 0 ? line.slice(i + 2) : '';
+      const sp = head.indexOf(' ');
+      return { code: sp > 0 ? head.slice(0, sp) : head, name: sp > 0 ? head.slice(sp + 1) : '', qty: qty };
+    });
+  }
+
+  function openDetail(id) {
+    const r = ROWS.find((x) => String(x.claim_id) === String(id));
+    if (!r) return;
+    if (!openId) lastFocus = document.activeElement;
+    openId = String(id);
+    const late = isLate(r.days);
+    const parts = parseParts(r.parts);
+    $('dTid').textContent = 'Ticket ' + r.claim_id + ', ' + r.type;
+    $('dTitle').textContent = r.branch_name || r.abbr;
+    const body = $('dBody');
+    body.innerHTML =
+      '<div class="daysbig' + (late ? ' over' : '') + '"><b>' + (r.days === null || r.days === undefined ? '-' : fmt(r.days)) + '</b>' +
+      '<span>วัน ที่อยู่ในสถานะ “' + esc(r.current_status || 'ส่งเบิกอะไหล่แล้ว') + '”' + (late ? ' เกินกำหนด ' + OVERDUE_DAYS + ' วัน' : '') + '</span></div>' +
+      '<dl class="dl">' +
+        '<dt>ลูกค้า</dt><dd>' + esc(r.abbr) + '</dd>' +
+        '<dt>สาขา</dt><dd>' + esc(r.branch_name) + '</dd>' +
+        (r.dealer_name && r.dealer_name !== r.branch_name ? '<dt>ดีลเลอร์</dt><dd>' + esc(r.dealer_name) + '</dd>' : '') +
+        '<dt>จังหวัด</dt><dd>' + esc(r.province) + '</dd>' +
+        '<dt>เซลล์</dt><dd>' + esc(r.sales) + '</dd>' +
+        '<dt>หมวดปัญหา</dt><dd>' + esc(r.problem_category || '-') + (r.problem_subcategory ? '<span class="sub">' + esc(r.problem_subcategory) + '</span>' : '') + '</dd>' +
+        '<dt>เปิดเคส</dt><dd>' + fmtDate(r.created_at) + '</dd>' +
+        '<dt>ส่งเบิกเมื่อ</dt><dd>' + fmtDate(r.current_status_at) + '</dd>' +
+      '</dl>' +
+      '<div class="dsec"><h4>อะไหล่ที่ขอเบิก' + (parts.length ? ' ' + parts.length + ' รายการ' : '') + '</h4>' +
+        (parts.length
+          ? '<table class="ptable"><thead><tr><th>รหัส</th><th>ชื่ออะไหล่</th><th class="n">จำนวน</th></tr></thead><tbody>' +
+            parts.map((p) => '<tr><td>' + esc(p.code) + '</td><td>' + esc(p.name) + '</td><td class="n">' + esc(p.qty) + '</td></tr>').join('') + '</tbody></table>'
+          : '<p class="muted">ไม่มีรายการอะไหล่</p>') +
+      '</div>' +
+      '<div class="dsec"><h4>ประวัติสถานะ</h4><div id="dHist" class="muted">กำลังโหลดประวัติ</div></div>';
+    body.classList.remove('swap'); void body.offsetWidth; body.classList.add('swap');
+    body.scrollTop = 0;
+    updateNav();
+    Array.from(document.querySelectorAll('#tickets tr.current')).forEach((x) => x.classList.remove('current'));
+    const tr = document.querySelector('#tickets tr[data-id="' + CSS.escape(openId) + '"]');
+    if (tr) tr.classList.add('current');
+
+    const drawer = $('drawer');
+    if (!drawer.classList.contains('on')) {
+      drawer.classList.add('on'); $('scrim').classList.add('on');
+      drawer.setAttribute('aria-hidden', 'false');
+      document.body.classList.add('locked');
+      setTimeout(() => $('dClose').focus(), 30);
+    }
+    loadHistory(openId);
+  }
+
+  function updateNav() {
+    const i = listOrder.indexOf(openId);
+    $('dPrev').disabled = i <= 0;
+    $('dNext').disabled = i < 0 || i >= listOrder.length - 1;
+  }
+
+  function step(dir) {
+    const i = listOrder.indexOf(openId);
+    if (i < 0) return;
+    const next = listOrder[i + dir];
+    if (next) openDetail(next);
+  }
+
+  function closeDetail() {
+    if (!openId) return;
+    openId = null;
+    $('drawer').classList.remove('on'); $('scrim').classList.remove('on');
+    $('drawer').setAttribute('aria-hidden', 'true');
+    document.body.classList.remove('locked');
+    Array.from(document.querySelectorAll('#tickets tr.current')).forEach((x) => x.classList.remove('current'));
+    if (lastFocus && document.contains(lastFocus)) lastFocus.focus();
+  }
+
+  function loadHistory(id) {
+    const show = (res) => {
+      if (openId !== id || !$('dHist')) return;
+      HISTORY[id] = res;
+      const el = $('dHist');
+      if (res.unavailable) { el.textContent = 'แผนกนี้ยังไม่มีสิทธิ์ดูประวัติสถานะ'; return; }
+      if (!res.rows.length) { el.textContent = 'ไม่มีประวัติสถานะ'; return; }
+      el.className = '';
+      el.innerHTML = '<ol class="timeline">' + res.rows.map((h) => {
+        const extra = [h.svo_no ? 'SVO ' + esc(h.svo_no) : '', h.tracking_no ? 'เลขพัสดุ ' + esc(h.tracking_no) : ''].filter((x) => x).join(', ');
+        return '<li><div class="st">' + esc(h.status) + '</div><div class="meta">' + fmtDate(h.changed_at) +
+          (h.changed_by ? ' โดย ' + esc(h.changed_by) : '') + (h.responsible ? '<br>ผู้รับผิดชอบ ' + esc(h.responsible) : '') +
+          (extra ? '<br>' + extra : '') + '</div></li>';
+      }).join('') + '</ol>';
+    };
+    const fail = (err) => { if (openId === id && $('dHist')) $('dHist').textContent = 'โหลดประวัติไม่สำเร็จ: ' + (err && err.message ? err.message : err); };
+    if (HISTORY[id]) return show(HISTORY[id]);
+    api('getTicketHistory', id).then(show, fail);
+  }
+
+  // ---------- CSV
+  function downloadCsv() {
+    const rows = filtered();
+    const cols = [['claim_id', 'Ticket'], ['type', 'ประเภท'], ['abbr', 'ลูกค้า'], ['branch_name', 'สาขา'], ['dealer_name', 'ดีลเลอร์'],
+      ['province', 'จังหวัด'], ['sales', 'เซลล์'], ['problem_category', 'หมวดปัญหา'], ['days', 'ค้าง (วัน)'],
+      ['parts', 'อะไหล่ที่ขอเบิก'], ['current_status_at', 'เข้าสถานะเมื่อ'], ['created_at', 'เปิดเคสเมื่อ']];
+    const q = (v) => '"' + String(v === null || v === undefined ? '' : v).replace(/"/g, '""') + '"';
+    const csv = [cols.map((c) => q(c[1])).join(',')].concat(rows.map((r) => cols.map((c) => q(r[c[0]])).join(','))).join('\r\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
+    a.download = 'ส่งเบิกอะไหล่แล้ว_' + new Date().toISOString().slice(0, 10) + '.csv';
+    a.click();
+  }
+
+  function pickSummaryRow(tr) {
+    const sel = $(FILTER_OF_GROUP[group]);
+    sel.value = sel.value === tr.dataset.key ? '' : tr.dataset.key;
+    render();
+    if (sel.value) $('ticketBlock').scrollIntoView({ behavior: reduceMotion.matches ? 'auto' : 'smooth', block: 'start' });
+  }
+
+  // ---------- events
+  ['fType', 'fAbbr', 'fProvince', 'fSales'].forEach((id) => $(id).addEventListener('change', render));
+  ['fDays', 'fText'].forEach((id) => $(id).addEventListener('input', render));
+  $('btnClear').addEventListener('click', () => { FILTER_IDS.forEach((id) => { $(id).value = ''; }); ageIdx = -1; render(); });
+  $('btnReload').addEventListener('click', load);
+  $('btnCsv').addEventListener('click', downloadCsv);
+  $('strip').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { $('fType').value = b.dataset.type; render(); } });
+  $('age').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    const i = Number(b.dataset.i); ageIdx = ageIdx === i ? -1 : i; render();
+  });
+  $('age').addEventListener('pointermove', (e) => {
+    const b = e.target.closest('button'), tip = $('tip');
+    if (!b) { tip.classList.remove('on'); return; }
+    const r = b.querySelector('.bar').getBoundingClientRect();
+    tip.textContent = b.dataset.tip;
+    tip.style.left = (r.left + r.width / 2) + 'px';
+    tip.style.top = (Math.min(r.top, e.clientY) - 10) + 'px';
+    tip.classList.add('on');
+  });
+  $('age').addEventListener('pointerleave', () => $('tip').classList.remove('on'));
+  let resizeT;
+  window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(() => { if (ROWS.length) renderAge(filtered('age')); }, 150); });
+  $('groupSeg').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    group = b.dataset.group;
+    Array.from($('groupSeg').children).forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    render();
+  });
+  const onEnter = (sel, fn) => (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const tr = e.target.closest(sel); if (tr) { e.preventDefault(); fn(tr); }
+  };
+  $('summary').addEventListener('click', (e) => { const tr = e.target.closest('tbody tr[data-key]'); if (tr) pickSummaryRow(tr); });
+  $('summary').addEventListener('keydown', onEnter('tbody tr[data-key]', pickSummaryRow));
+  $('tickets').addEventListener('click', (e) => {
+    const th = e.target.closest('th[data-sort]');
+    if (th) {
+      if (sortKey === th.dataset.sort) sortDir = -sortDir; else { sortKey = th.dataset.sort; sortDir = sortKey === 'days' || sortKey === 'claim_id' ? -1 : 1; }
+      renderTickets(filtered()); return;
+    }
+    const tr = e.target.closest('tbody tr[data-id]'); if (tr) openDetail(tr.dataset.id);
+  });
+  $('tickets').addEventListener('keydown', onEnter('tbody tr[data-id]', (tr) => openDetail(tr.dataset.id)));
+  $('sortSel').addEventListener('change', () => { const p = $('sortSel').value.split(':'); sortKey = p[0]; sortDir = Number(p[1]); renderTickets(filtered()); });
+  $('scrim').addEventListener('click', closeDetail);
+  $('dClose').addEventListener('click', closeDetail);
+  $('dPrev').addEventListener('click', () => step(-1));
+  $('dNext').addEventListener('click', () => step(1));
+  document.addEventListener('keydown', (e) => {
+    if (!openId) return;
+    if (e.key === 'Escape') closeDetail();
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { e.preventDefault(); step(-1); }
+    else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { e.preventDefault(); step(1); }
+    else if (e.key === 'Tab') {   // วนโฟกัสอยู่ในหน้าต่างรายละเอียด
+      const f = Array.from($('drawer').querySelectorAll('button:not(:disabled), [tabindex="0"]'));
+      if (!f.length) return;
+      if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f[f.length - 1].focus(); }
+      else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
+    }
+  });
+
+  load();
+})();
+</script>
+</body>
+</html>

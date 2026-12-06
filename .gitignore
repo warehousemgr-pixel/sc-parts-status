@@ -1,0 +1,13 @@
+# ข้อมูลลูกค้า/ภายใน — ห้ามขึ้น repo สาธารณะ
+*.xlsx
+*.xls
+*.csv
+*.json
+!package.json
+
+# ไฟล์ชั่วคราว / ของเครื่อง
+preview/
+.claude/
+~$*
+Thumbs.db
+desktop.ini
