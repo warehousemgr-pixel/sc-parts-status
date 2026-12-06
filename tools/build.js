@@ -28,6 +28,12 @@ abbrs.forEach(([abbr, count]) => {
   for (let i = 0; i < count; i++) {
     const days = rnd(30);
     const p = rnd(6);
+    const partLines = [partsPool[rnd(5)] + ' ×1'].concat(rnd(2) ? [partsPool[rnd(5)] + ' ×2'] : []);
+    const partsJson = partLines.map((line) => {
+      const i = line.lastIndexOf(' ×'), head = line.slice(0, i), sp = head.indexOf(' ');
+      return { code: head.slice(0, sp), name: head.slice(sp + 1), qty: Number(line.slice(i + 2)) };
+    });
+    const hasSlip = rows.length % 5 === 4;   // ~1 ใน 5 เคสมีใบเบิก WMS แล้ว
     rows.push({
       claim_id: String(id += 7 + rnd(40)),
       type: types[rnd(3)],
@@ -42,7 +48,10 @@ abbrs.forEach(([abbr, count]) => {
       current_status_at: new Date(Date.now() - days * 86400000).toISOString(),
       created_at: new Date(Date.now() - (days + 2 + rnd(10)) * 86400000).toISOString(),
       parts_count: '1',
-      parts: [partsPool[rnd(5)] + ' ×1'].concat(rnd(2) ? [partsPool[rnd(5)] + ' ×2'] : []).join('\n'),
+      parts: partLines.join('\n'),
+      parts_json: JSON.stringify(partsJson),
+      wms_pk: hasSlip ? 'PK-2612-' + (8000 + rows.length) : '',
+      wms_slip_id: hasSlip ? 'mock-slip-' + (8000 + rows.length) : '',
       to_no: rnd(8) ? 'TO0000' + String(id).slice(-4) : '',
       days,
     });
@@ -61,7 +70,25 @@ const mockHistory = `window.__MOCK_HISTORY__ = function (id) {
   ] };
 };`;
 
-const demoJs = 'window.__MOCK_DATA__ = ' + JSON.stringify(mock) + ';\n' + mockHistory + '\n';
+// WMS สมมติ (หน้าเว็บเรียก listWmsStaff / createWmsPickSlip): PIN 0000 = ผิด · ticket ที่มีรหัส LMP-H = รหัสไม่พบ · อื่นๆ สำเร็จ
+const mockWms = `window.__MOCK_WMS__ = {
+  staff: function () { return ['สมชาย คลังตัวอย่าง', 'สมหญิง คลังตัวอย่าง', 'ทดสอบ ระบบตัวอย่าง']; },
+  create: function (req) {
+    if (String(req.pin) === '0000') return { ok: false, error: 'PIN ไม่ถูกต้อง' };
+    const unknown = [];
+    (req.claim_ids || []).forEach(function (id) {
+      const r = window.__MOCK_DATA__.rows.find(function (x) { return String(x.claim_id) === String(id); });
+      let lines = [];
+      try { lines = JSON.parse((r && r.parts_json) || '[]'); } catch (e) { lines = []; }
+      lines.forEach(function (l) { if (String(l.code).toUpperCase() === 'LMP-H') unknown.push({ ticket_id: String(id), code: l.code }); });
+    });
+    if (unknown.length) return { ok: false, error: 'WMS ไม่รู้จักรหัสอะไหล่บางรายการ', unknown: unknown };
+    const n = 9000 + Math.floor(Math.random() * 999);
+    return { ok: true, id: 'mock-slip-' + n, doc_no: 'PK-2612-' + n, url: 'https://wms-dc.vercel.app/picks/mock-slip-' + n };
+  },
+};`;
+
+const demoJs = 'window.__MOCK_DATA__ = ' + JSON.stringify(mock) + ';\n' + mockHistory + '\n' + mockWms + '\n';
 const index = fs.readFileSync(path.join(root, 'apps-script', 'Index.html'), 'utf8');
 const SHARED_BLOCK = '<script>\n<?!= sharedClientCode_() ?>\n</script>';
 if (index.indexOf(SHARED_BLOCK) < 0) throw new Error('ไม่พบบล็อก sharedClientCode_ ใน Index.html');
