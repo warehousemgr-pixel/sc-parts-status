@@ -515,7 +515,7 @@ function refreshSnapshotRun_() {
       wmsLinks = 'ok';
     } catch (err) {
       wmsLinks = 'error: ' + String(err && err.message ? err.message : err);
-      linkByClaim = {};
+      linkByClaim = existingLinks_();   // ดึงไม่สำเร็จ = คงเลขใบเดิมในชีตไว้ ไม่ให้หาย
       Logger.log('ดึงเลขใบหยิบจาก WMS ไม่สำเร็จ (ข้ามไป): ' + wmsLinks);
     }
   }
@@ -552,6 +552,23 @@ function installTrigger() {
 // สร้างใบหยิบ (pick slip) ในระบบ WMS DC จาก ticket ที่เลือก — เรียกจากหน้าเว็บด้วย google.script.run เท่านั้น (ไม่ผ่าน doGet)
 // ห้าม log pin / token / payload
 
+// เลขใบหยิบที่มีอยู่ในชีต snapshot ตอนนี้ → { claim_id: { doc_no, slip_id } } (หาคอลัมน์จากหัวตาราง)
+function existingLinks_() {
+  const by = {};
+  const sh = SpreadsheetApp.getActive().getSheetByName(SNAPSHOT_SHEET);
+  const values = sh && sh.getLastRow() >= 2 ? sh.getDataRange().getValues() : [];
+  if (values.length < 2) return by;
+  const head = values[0].map((h) => String(h));
+  const iId = head.indexOf('claim_id');
+  const iPk = head.indexOf('wms_pk');
+  const iSlip = head.indexOf('wms_slip_id');
+  if (iId < 0 || iPk < 0) return by;
+  values.slice(1).forEach((v) => {
+    if (v[iPk]) by[String(v[iId])] = { doc_no: String(v[iPk]), slip_id: iSlip >= 0 && v[iSlip] !== '' ? v[iSlip] : null };
+  });
+  return by;
+}
+
 function wmsToken_() {
   return PropertiesService.getScriptProperties().getProperty('WMS_TOKEN');
 }
@@ -565,8 +582,8 @@ function wmsResult_(code, text) {
   if (body === null || typeof body !== 'object') {
     return { ok: false, error: 'WMS ตอบกลับผิดรูปแบบ (HTTP ' + code + ') ลองใหม่ หรือแจ้งผู้ดูแล' };
   }
-  if ((code < 200 || code >= 300) && !Array.isArray(body) && body.ok === undefined) {
-    return { ok: false, error: String(body.error || ('WMS ตอบกลับผิดพลาด (HTTP ' + code + ')')) };
+  if ((code < 200 || code >= 300) && (Array.isArray(body) || body.ok !== false)) {
+    return { ok: false, error: String((!Array.isArray(body) && body.error) || ('WMS ตอบกลับผิดพลาด (HTTP ' + code + ')')) };
   }
   return body;
 }
