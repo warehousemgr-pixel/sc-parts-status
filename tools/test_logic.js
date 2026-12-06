@@ -317,6 +317,35 @@ t('wmsResult_: JSON / 401 / ไม่ใช่ JSON', () => {
   assert.strictEqual(A.wmsResult_(404, '{"ok":true}').ok, false);
   assert.strictEqual(A.wmsResult_(409, '{"ok":false,"error":"ซ้ำ","duplicates":[{"ticket_id":"1","doc_no":"PK-9"}]}').duplicates[0].doc_no, 'PK-9');
 });
+t('wmsResult_: แสดง message ภาษาไทย เก็บ code แยก', () => {
+  const r = A.wmsResult_(403, '{"ok":false,"error":"PIN_WRONG","message":"PIN ไม่ถูกต้อง"}');
+  assert.strictEqual(r.error, 'PIN ไม่ถูกต้อง'); assert.strictEqual(r.code, 'PIN_WRONG');
+  const m = A.wmsResult_(403, '{"ok":false,"error":"PIN_LOCKED"}');
+  assert.match(m.error, /ล็อก/); assert.strictEqual(m.code, 'PIN_LOCKED');
+  assert.strictEqual(A.wmsResult_(401, '{"ok":false,"error":"UNAUTHORIZED","message":"ข้อความ"}').error, 'ข้อความ');
+  assert.match(A.wmsResult_(503, '{"ok":false,"error":"NOT_CONFIGURED"}').error, /ยังไม่ได้เปิด/);
+  assert.match(A.wmsResult_(409, '{"ok":false,"error":"TICKET_HAS_SLIP","duplicates":[]}').error, /ใบเบิก/);
+  const u = A.wmsResult_(422, '{"ok":false,"error":"UNKNOWN_CODES","message":"รหัสไม่พบ","unknown":[{"ticket_id":"1","code":""}]}');
+  assert.strictEqual(u.unknown[0].ticket_id, '1'); assert.strictEqual(u.error, 'รหัสไม่พบ');
+});
+t('buildPickRequest_: qty ไม่ใช่จำนวนเต็ม 1–100000 → invalid_qty ไม่ปัดทิ้ง', () => {
+  const rows = [
+    { claim_id: '1', parts_json: '[{"code":"A","qty":2},{"code":"B","qty":0},{"code":"C","qty":1.5}]', wms_pk: '' },
+    { claim_id: '2', parts_json: '[{"code":"A","qty":100000}]', wms_pk: '' },
+    { claim_id: '3', parts_json: '[{"code":"A","qty":100001}]', wms_pk: '' },
+    { claim_id: '4', parts_json: '[{"code":"A","qty":-1},{"code":"D","qty":""}]', wms_pk: '' }];
+  const r = A.buildPickRequest_(['1', '2', '3', '4'], rows);
+  assert.deepStrictEqual(Array.from(r.tickets.map((x) => x.ticket_id)), ['2']);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(r.invalid_qty)), [
+    { ticket_id: '1', code: 'B', qty: 0 }, { ticket_id: '1', code: 'C', qty: 1.5 },
+    { ticket_id: '3', code: 'A', qty: 100001 }, { ticket_id: '4', code: 'A', qty: -1 }, { ticket_id: '4', code: 'D', qty: '' }]);
+});
+t('create: qty ไม่ถูกต้อง → ไม่ POST คืน invalid_qty', () => {
+  const c = wmsCtx({ rows: [{ claim_id: '11', parts_json: '[{"code":"A1","qty":0}]', wms_pk: '' }] });
+  const r = c.createWmsPickSlip({ claim_ids: ['11'], staff: 'ก', pin: '1234' });
+  assert.strictEqual(r.ok, false); assert.strictEqual(r.invalid_qty[0].ticket_id, '11');
+  assert.strictEqual(c.fetched.length, 0);
+});
 t('create: สำเร็จ ส่งอะไหล่จากชีต เขียนเลข PK และไม่ log PIN', () => {
   const c = wmsCtx({ rows: [{ claim_id: '11', parts_json: '[{"code":"A1","name":"x","qty":2}]', wms_pk: '', wms_slip_id: '' }],
     res: { code: 200, text: '{"ok":true,"id":42,"doc_no":"PK-2612-0042"}' } });

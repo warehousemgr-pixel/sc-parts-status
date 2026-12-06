@@ -199,7 +199,7 @@ function parseClaimIds_(input) {
 function buildPickRequest_(claimIds, rows) {
   const byId = {};
   (rows || []).forEach((r) => { byId[String(r.claim_id)] = r; });
-  const out = { tickets: [], missing: [], empty: [], linked: [] };
+  const out = { tickets: [], missing: [], empty: [], linked: [], invalid_qty: [] };
   (claimIds || []).forEach((id) => {
     const r = byId[String(id)];
     if (!r) { out.missing.push(String(id)); return; }
@@ -207,6 +207,15 @@ function buildPickRequest_(claimIds, rows) {
     let lines = [];
     try { lines = JSON.parse(r.parts_json || '[]'); } catch (e) { lines = []; }
     if (!Array.isArray(lines) || !lines.length || lines.some((l) => !l || typeof l !== 'object')) { out.empty.push(String(id)); return; }
+    // qty ต้องเป็นจำนวนเต็ม 1–100000 (WMS ปฏิเสธทั้งคำขอ) — ไม่ปัด/ไม่ทิ้งเงียบๆ
+    let bad = false;
+    lines.forEach((l) => {
+      if (!(typeof l.qty === 'number' && Number.isInteger(l.qty) && l.qty >= 1 && l.qty <= 100000)) {
+        bad = true;
+        out.invalid_qty.push({ ticket_id: String(id), code: l.code, qty: l.qty });
+      }
+    });
+    if (bad) return;
     out.tickets.push({ ticket_id: String(id), lines: lines.map((l) => ({ code: l.code, qty: l.qty })) });
   });
   return out;
@@ -573,19 +582,41 @@ function wmsToken_() {
   return PropertiesService.getScriptProperties().getProperty('WMS_TOKEN');
 }
 
+// ข้อความไทยสำรอง เมื่อ WMS ไม่ส่ง message มา (key = รหัส error ของ WMS)
+const WMS_ERROR_TEXT_ = {
+  INVALID_INPUT: 'ข้อมูลที่ส่งไป WMS ไม่ถูกต้อง',
+  STAFF_NOT_FOUND: 'ไม่พบชื่อพนักงานใน WMS',
+  PIN_WRONG: 'PIN ไม่ถูกต้อง',
+  PIN_LOCKED: 'PIN ถูกล็อกชั่วคราว (ใส่ผิดหลายครั้ง) กรุณารอ 5 นาที',
+  TICKET_HAS_SLIP: 'มี Ticket ที่มีใบเบิกอยู่แล้ว',
+  UNKNOWN_CODES: 'มีรหัสอะไหล่ที่ไม่พบใน WMS',
+  TOO_LARGE: 'ข้อมูลที่ส่งใหญ่เกินไป',
+  SERVER_ERROR: 'WMS ขัดข้อง ลองใหม่อีกครั้ง',
+  NOT_CONFIGURED: 'WMS ยังไม่ได้เปิดการเชื่อมต่อ SC'
+};
+
 // HTTP code + body → object ผลลัพธ์ (pure)
+// error = ข้อความไทยที่โชว์พนักงานได้ (body.message ก่อน) · code = รหัส error ของ WMS
 function wmsResult_(code, text) {
   let body = null;
   try { body = JSON.parse(text); } catch (e) { body = null; }
-  if (code === 401) return { ok: false, error: 'token ของ WMS ไม่ถูกต้อง (ตรวจ WMS_TOKEN)' };
-  if (code === 503) return { ok: false, error: 'WMS ยังไม่ได้เปิดการเชื่อมต่อ SC' };
+  const obj = body !== null && typeof body === 'object' && !Array.isArray(body) ? body : null;
+  const msg = obj && typeof obj.message === 'string' && obj.message.trim() ? obj.message.trim() : '';
+  if (code === 401) return { ok: false, code: obj && obj.error ? String(obj.error) : 'UNAUTHORIZED', error: msg || 'token ของ WMS ไม่ถูกต้อง (ตรวจ WMS_TOKEN)' };
+  if (code === 503) return { ok: false, code: obj && obj.error ? String(obj.error) : 'NOT_CONFIGURED', error: msg || 'WMS ยังไม่ได้เปิดการเชื่อมต่อ SC' };
   if (body === null || typeof body !== 'object') {
     return { ok: false, error: 'WMS ตอบกลับผิดรูปแบบ (HTTP ' + code + ') ลองใหม่ หรือแจ้งผู้ดูแล' };
   }
-  if ((code < 200 || code >= 300) && (Array.isArray(body) || body.ok !== false)) {
-    return { ok: false, error: String((!Array.isArray(body) && body.error) || ('WMS ตอบกลับผิดพลาด (HTTP ' + code + ')')) };
-  }
-  return body;
+  const failed = (code < 200 || code >= 300) || (obj && obj.ok === false);
+  if (!failed) return body;
+  if (!obj) return { ok: false, error: 'WMS ตอบกลับผิดพลาด (HTTP ' + code + ')' };
+  const out = {};
+  Object.keys(obj).forEach((k) => { out[k] = obj[k]; });
+  out.ok = false;
+  const wc = obj.error === undefined || obj.error === null ? '' : String(obj.error);
+  if (wc) out.code = wc;
+  out.error = msg || WMS_ERROR_TEXT_[wc] || ('WMS ตอบกลับผิดพลาด (HTTP ' + code + (wc ? ' ' + wc : '') + ')');
+  return out;
 }
 
 function wmsFetch_(method, path, body) {
@@ -639,9 +670,9 @@ function createWmsPickSlip(req) {
     rows.forEach((r, i) => { rowNo[r.claim_id] = i + 2; });
 
     const pick = buildPickRequest_(ids, rows);
-    if (pick.missing.length || pick.empty.length || pick.linked.length) {
+    if (pick.missing.length || pick.empty.length || pick.linked.length || pick.invalid_qty.length) {
       return { ok: false, error: 'มี Ticket ที่สร้างใบไม่ได้ กรุณาตรวจรายการ',
-        missing: pick.missing, empty: pick.empty, duplicates: pick.linked };
+        missing: pick.missing, empty: pick.empty, duplicates: pick.linked, invalid_qty: pick.invalid_qty };
     }
 
     const res = wmsFetch_('POST', '/api/integrations/sc/pick-slips', { staff: staff, pin: pin, tickets: pick.tickets });
