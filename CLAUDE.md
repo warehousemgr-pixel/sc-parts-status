@@ -57,9 +57,12 @@ node tools/serve.js        # ดูในเครื่อง (launch.json: doc
 แก้ Code.gs/Index.html → วางใน Apps Script editor → Deploy → Manage deployments → ✏️ → **New version** (URL เดิม)
 แล้ว `node tools/build.js` → commit/push → GitHub Pages อัปเดตเอง
 
-## งานที่กำลังออกแบบ
-- **เชื่อม WMS DC** (อนุมัติแล้ว 2026-12-06): ติ๊ก Ticket → ใส่ชื่อ + PIN ของ WMS → Apps Script POST ไป API ของ WMS DC
-  (wms-dc.vercel.app, Next.js + Supabase, repo แยกที่ `Desktop\WMS DC\wms-dc`) → ได้ใบ PK แล้วแสดงเลข PK ในหน้า SC
-  - สเปก: `design/2026-12-06-sc-wms-pick-slip-design.md` · แผนงาน: `design/plans/2026-12-06-sc-wms-pick-slip.md`
-  - สัญญา API ฝั่ง WMS: `wms-dc/docs/integration-sc.md` (ทำโดย session ของ WMS) — **session นี้แก้เฉพาะ repo SC**
-  - เอกสารออกแบบอยู่ใน `design/` ไม่ใช่ `docs/` เพราะ `docs/` คือหน้าเว็บสาธารณะ
+## เชื่อม WMS DC
+ติ๊ก Ticket ในหน้า Apps Script → เลือกชื่อ + ใส่ PIN ของ WMS → `createWmsPickSlip` POST ไป WMS DC (wms-dc.vercel.app, repo แยกที่ `DesktopWMS DCwms-dc`)
+→ ได้ใบ PK **หนึ่งใบ** สำหรับทุก Ticket แล้วเขียนเลข PK ลงชีต · ใช้ได้เฉพาะหน้า Apps Script (GitHub Pages/โหมดตัวอย่างใช้ mock)
+- **Script Property `WMS_TOKEN`** = ค่าเดียวกับ `SC_INTEGRATION_TOKEN` ที่ผู้ใช้ตั้งใน Vercel (ห้ามใส่ใน git/log/แชท) · `WMS_BASE_URL` เป็นค่าคงที่ใน Code.gs
+- ฟังก์ชัน public (google.script.run): `createWmsPickSlip({claim_ids, staff, pin})`, `listWmsStaff()` · ภายใน: `wmsFetch_`, `wmsResult_` (ข้อความไทยจาก `message` ของ WMS, `code` เก็บรหัส), `buildPickRequest_` (แยก missing/empty/linked/invalid_qty), `partsJsonByClaim_`
+- คอลัมน์ snapshot: `parts_json` (อะไหล่แบบมีโครงสร้าง) · `wms_pk` · `wms_slip_id` · refresh ทุก 15 นาทีดึงเลขใบจาก `/links` (meta `wms_links` = ok หรือข้อความผิดพลาด; ถ้าดึงไม่สำเร็จจะคงเลข PK เดิม)
+- กติกา: qty ต้องเป็นจำนวนเต็ม 1–100000 (ไม่ผ่าน → `invalid_qty` ไม่ POST) · ใช้ `LockService` ตัวเดียวกับ refresh · ห้าม log PIN/token
+- สัญญา API ฝั่ง WMS: `wms-dc/docs/integration-sc.md` (**session นี้แก้เฉพาะ repo SC** ห้ามแก้โฟลเดอร์ WMS DC)
+- สเปก: `design/2026-12-06-sc-wms-pick-slip-design.md` · แผน: `design/plans/2026-12-06-sc-wms-pick-slip.md` (อยู่ใน `design/` ไม่ใช่ `docs/` เพราะ `docs/` คือหน้าเว็บสาธารณะ)
