@@ -58,7 +58,7 @@ node tools/serve.js        # ดูในเครื่อง (launch.json: doc
 แล้ว `node tools/build.js` → commit/push → GitHub Pages อัปเดตเอง
 
 ## เชื่อม WMS DC
-ติ๊ก Ticket ในหน้า Apps Script → เลือกชื่อ + ใส่ PIN ของ WMS → `createWmsPickSlip` POST ไป WMS DC (wms-dc.vercel.app, repo แยกที่ `DesktopWMS DCwms-dc`)
+ติ๊ก Ticket ในหน้า Apps Script → เลือกชื่อ + ใส่ PIN ของ WMS → `createWmsPickSlip` POST ไป WMS DC (wms-dc.vercel.app, repo แยกที่ `Desktop\WMS DC\wms-dc`)
 → ได้ใบ PK **หนึ่งใบ** สำหรับทุก Ticket แล้วเขียนเลข PK ลงชีต · ใช้ได้เฉพาะหน้า Apps Script (GitHub Pages/โหมดตัวอย่างใช้ mock)
 - **Script Property `WMS_TOKEN`** = ค่าเดียวกับ `SC_INTEGRATION_TOKEN` ที่ผู้ใช้ตั้งใน Vercel (ห้ามใส่ใน git/log/แชท) · `WMS_BASE_URL` เป็นค่าคงที่ใน Code.gs
 - ฟังก์ชัน public (google.script.run): `createWmsPickSlip({claim_ids, staff, pin})`, `listWmsStaff()` · ภายใน: `wmsFetch_`, `wmsResult_` (ข้อความไทยจาก `message` ของ WMS, `code` เก็บรหัส), `buildPickRequest_` (แยก missing/empty/linked/invalid_qty), `partsJsonByClaim_`

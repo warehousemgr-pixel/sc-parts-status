@@ -514,11 +514,14 @@ function refreshSnapshotRun_() {
 
   let linkByClaim = {};
   let wmsLinks = 'ไม่ได้ตั้ง WMS_TOKEN';
-  if (wmsToken_()) {
+  if (!wmsToken_()) {
+    linkByClaim = existingLinks_();   // ไม่ได้ตั้ง token = คงเลขใบเดิมในชีตไว้ ไม่ให้หาย
+  } else {
     try {
       for (let i = 0; i < ids.length; i += 200) {
         const body = wmsFetch_('GET', '/api/integrations/sc/links?ids=' + ids.slice(i, i + 200).join(','));
         if (body && !Array.isArray(body) && body.ok === false) throw new Error(body.error || 'WMS ตอบกลับผิดพลาด');
+        if (!Array.isArray(body) && !(body && Array.isArray(body.links))) throw new Error('WMS ตอบกลับผิดรูปแบบ');
         Object.assign(linkByClaim, linksByTicket_(body));
       }
       wmsLinks = 'ok';
@@ -674,6 +677,16 @@ function createWmsPickSlip(req) {
       return { ok: false, error: 'มี Ticket ที่สร้างใบไม่ได้ กรุณาตรวจรายการ',
         missing: pick.missing, empty: pick.empty, duplicates: pick.linked, invalid_qty: pick.invalid_qty };
     }
+
+    // ข้อจำกัดของ WMS (sc.ts): รหัสอะไหล่ ≤ 100 ตัวอักษร · รวมไม่เกิน 2000 บรรทัด — ตรวจก่อนส่งเพื่อไม่ให้ทั้งคำขอถูกปฏิเสธ
+    const longCodes = [];
+    let totalLines = 0;
+    pick.tickets.forEach((t) => {
+      totalLines += t.lines.length;
+      t.lines.forEach((l) => { if (String(l.code).length > 100) longCodes.push({ ticket_id: t.ticket_id, code: l.code }); });
+    });
+    if (longCodes.length) return { ok: false, error: 'มีรหัสอะไหล่ที่ยาวเกิน 100 ตัวอักษร ส่งเข้า WMS ไม่ได้', unknown: longCodes };
+    if (totalLines > 2000) return { ok: false, error: 'รายการอะไหล่รวมเกิน 2000 บรรทัด กรุณาเลือก Ticket น้อยลง' };
 
     const res = wmsFetch_('POST', '/api/integrations/sc/pick-slips', { staff: staff, pin: pin, tickets: pick.tickets });
     if (!res || res.ok !== true || res.id === undefined || !res.doc_no) {

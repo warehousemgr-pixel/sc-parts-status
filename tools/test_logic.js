@@ -286,7 +286,7 @@ function wmsCtx(opts) {
   c.LockService = { getScriptLock: () => ({ tryLock: () => { c.locks++; return opts.lock !== false; }, releaseLock: () => { c.released++; } }) };
   c.UrlFetchApp = { fetch: (url, options) => {
     c.fetched.push({ url, options });
-    const res = opts.res || { code: 200, text: '{}' };
+    const res = typeof opts.res === 'function' ? opts.res(url, options) : (opts.res || { code: 200, text: '{}' });
     return { getResponseCode: () => res.code, getContentText: () => res.text };
   } };
   c.SpreadsheetApp = { getActive: () => ({ getSheetByName: () => ({
@@ -408,6 +408,71 @@ t('refresh: ดึงเลขใบจาก WMS ล้มเหลว → ค�
   assert.strictEqual(snap.vals[0][snap.cols.indexOf('wms_pk')], 'PK-OLD');
   assert.strictEqual(snap.vals[0][snap.cols.indexOf('wms_slip_id')], '7');
   assert.ok(tables.meta.vals.some((r) => r[0] === 'wms_links' && /^error:/.test(r[1])));
+});
+
+function refreshCtx(opts) {
+  const c = wmsCtx(opts);
+  const tables = {};
+  c.tables = tables;
+  c.datasetInfo_ = () => ({ info: { 'service.claims': { filters: ['current_status'] } } });
+  c.readCustomerMap_ = () => ({});
+  c.targetStatuses_ = () => ['S'];
+  c.fetchAllPages_ = () => (opts.claims || [{ claim_id: '11', current_status: 'S', branch_name: 'x' }]);
+  c.buildSnapshotRows_ = (claims, parts, map, to, links) => ({ rows: claims.map((cl) => ({ claim_id: cl.claim_id,
+    wms_pk: (links[cl.claim_id] || {}).doc_no || '', wms_slip_id: String((links[cl.claim_id] || {}).slip_id || '') })), unmatched: [] });
+  c.writeTable_ = (name, cols, vals) => { tables[name] = { cols, vals }; };
+  c.Utilities = { formatDate: () => 'now' };
+  return c;
+}
+t('create: รวมเกิน 2000 บรรทัด → ไม่ POST แจ้งให้เลือกน้อยลง', () => {
+  const line = '{"code":"A1","qty":1}';
+  const mk = (id) => ({ claim_id: id, parts_json: '[' + new Array(1001).fill(line).join(',') + ']', wms_pk: '' });
+  const c = wmsCtx({ rows: [mk('11'), mk('12')] });
+  const r = c.createWmsPickSlip({ claim_ids: ['11', '12'], staff: 'ก', pin: '1234' });
+  assert.strictEqual(r.ok, false); assert.match(r.error, /เกิน 2000 บรรทัด/);
+  assert.strictEqual(c.fetched.length, 0);
+  const ok = wmsCtx({ rows: [mk('11')], res: { code: 200, text: '{"ok":true,"id":1,"doc_no":"PK-1"}' } });
+  assert.strictEqual(ok.createWmsPickSlip({ claim_ids: ['11'], staff: 'ก', pin: '1234' }).ok, true);
+});
+t('create: รหัสอะไหล่ยาวเกิน 100 ตัวอักษร → unknown ไม่ POST', () => {
+  const long = new Array(102).join('A');
+  assert.strictEqual(long.length, 101);
+  const c = wmsCtx({ rows: [{ claim_id: '11', parts_json: JSON.stringify([{ code: long, qty: 1 }]), wms_pk: '' }] });
+  const r = c.createWmsPickSlip({ claim_ids: ['11'], staff: 'ก', pin: '1234' });
+  assert.strictEqual(r.ok, false); assert.strictEqual(c.fetched.length, 0);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(r.unknown)), [{ ticket_id: '11', code: long }]);
+});
+t('refresh: ไม่ตั้ง WMS_TOKEN → คงเลข PK เดิม', () => {
+  const c = refreshCtx({ token: null, rows: [{ claim_id: '11', parts_json: '[]', wms_pk: 'PK-OLD', wms_slip_id: '7' }] });
+  c.refreshSnapshotRun_();
+  const snap = c.tables.snapshot;
+  assert.strictEqual(snap.vals[0][snap.cols.indexOf('wms_pk')], 'PK-OLD');
+  assert.strictEqual(snap.vals[0][snap.cols.indexOf('wms_slip_id')], '7');
+  assert.strictEqual(c.fetched.length, 0);
+  assert.ok(c.tables.meta.vals.some((r) => r[0] === 'wms_links' && r[1] === 'ไม่ได้ตั้ง WMS_TOKEN'));
+});
+t('refresh: ตอบ 2xx แต่รูปแบบผิด ({ok:true}) → คงเลข PK เดิม', () => {
+  const c = refreshCtx({ rows: [{ claim_id: '11', parts_json: '[]', wms_pk: 'PK-OLD', wms_slip_id: '7' }], res: { code: 200, text: '{"ok":true}' } });
+  c.refreshSnapshotRun_();
+  const snap = c.tables.snapshot;
+  assert.strictEqual(snap.vals[0][snap.cols.indexOf('wms_pk')], 'PK-OLD');
+  assert.ok(c.tables.meta.vals.some((r) => r[0] === 'wms_links' && /^error:/.test(r[1])));
+});
+t('refresh: ดึงเลขใบสำเร็จ → เขียน PK ลงแถว และส่ง ids ทีละไม่เกิน 200', () => {
+  const claims = [];
+  for (let i = 1; i <= 201; i++) claims.push({ claim_id: String(i), current_status: 'S', branch_name: 'x' });
+  const c = refreshCtx({ claims, rows: [], res: (url) => {
+    const ids = url.split('ids=')[1].split(',');
+    return { code: 200, text: JSON.stringify(ids.filter((id) => id === '1' || id === '201').map((id) => ({ ticket_id: id, slip_id: Number(id) + 1000, doc_no: 'PK-' + id, status: 'open' }))) };
+  } });
+  c.refreshSnapshotRun_();
+  assert.strictEqual(c.fetched.length, 2);
+  assert.deepStrictEqual(c.fetched.map((f) => f.url.split('ids=')[1].split(',').length), [200, 1]);
+  const snap = c.tables.snapshot;
+  const pk = snap.cols.indexOf('wms_pk'); const slip = snap.cols.indexOf('wms_slip_id');
+  assert.strictEqual(snap.vals[0][pk], 'PK-1'); assert.strictEqual(snap.vals[0][slip], '1001');
+  assert.strictEqual(snap.vals[200][pk], 'PK-201'); assert.strictEqual(snap.vals[100][pk], '');
+  assert.ok(c.tables.meta.vals.some((r) => r[0] === 'wms_links' && r[1] === 'ok'));
 });
 
 console.log(`\nผ่านทั้งหมด ${n} ข้อ`);
