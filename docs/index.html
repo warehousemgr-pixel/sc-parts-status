@@ -128,6 +128,12 @@
   .intro .share i { animation: grow .7s var(--ease) both; }
   @keyframes grow { from { transform: scaleX(0); } }
 
+  #tickets td { white-space: nowrap; vertical-align: middle; }
+  #tickets th, #tickets td { padding-top: 12px; padding-bottom: 12px; }
+  #tickets .col-days { font-weight: 500; }
+  .clip { display: block; max-width: 34ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #tickets .col-cat .clip { max-width: 22ch; color: var(--ink-2); }
+  .mobile-line { display: none; }
   .late-n { color: var(--late); font-weight: 600; }
   .col-type, .col-id, .col-days { white-space: nowrap; }
   .parts { white-space: pre-line; font-size: 13px; color: var(--ink-2); }
@@ -183,6 +189,10 @@
     .fgrid .clear { justify-self: start; }
     .col-avg { display: none; }
     #tickets .col-cat { display: none; }
+    #tickets .clip { max-width: 26ch; }
+  }
+  @media (max-width: 860px) {
+    #tickets .col-parts { display: none; }
   }
 
   /* ---------- mobile */
@@ -218,20 +228,15 @@
 
     #tickets thead { display: none; }
     #tickets, #tickets tbody, #tickets tr, #tickets td { display: block; width: 100%; }
-    #tickets tr { display: grid; grid-template-columns: 1fr auto; column-gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--rule); }
-    #tickets td { border: 0; padding: 0; text-align: left; }
+    #tickets tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; row-gap: 2px; padding: 12px 0; border-bottom: 1px solid var(--rule); }
+    #tickets th, #tickets td { border: 0; padding: 0; text-align: left; }
     #tickets .col-id { font-weight: 600; }
-    #tickets .col-days { grid-column: 2; grid-row: 1 / span 2; text-align: right; }
+    #tickets .col-days { grid-column: 2; grid-row: 1 / span 2; text-align: right; align-self: center; font-size: 20px; }
     #tickets .col-days::after { content: ' วัน'; font-size: 13px; color: var(--ink-2); font-weight: 400; }
-    #tickets .col-type, #tickets .col-abbr { display: none; }
-    #tickets .col-branch { grid-column: 1; }
-    #tickets .col-branch .sub { display: none; }
-    #tickets .col-where { grid-column: 1 / -1; font-size: 13px; color: var(--ink-2); }
-    #tickets .col-where .sub { display: inline; }
-    #tickets .col-where .sub::before { content: ', '; }
-    #tickets .col-cat { display: block; grid-column: 1 / -1; font-size: 13px; color: var(--ink-2); }
-    #tickets .col-parts { grid-column: 1 / -1; margin-top: 6px; }
-    #tickets .col-parts:empty { display: none; }
+    #tickets .col-type, #tickets .col-abbr, #tickets .col-where, #tickets .col-cat, #tickets .col-parts { display: none; }
+    #tickets .col-branch { grid-column: 1; min-width: 0; }
+    #tickets .clip { max-width: 100%; }
+    #tickets .mobile-line { display: block; font-size: 13px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     #tickets .mobile-meta { display: inline; }
     #tickets tbody tr.current td:first-child { box-shadow: none; padding-left: 0; }
     #tickets tbody tr.current { box-shadow: inset 3px 0 0 var(--brand); padding-left: 10px; background: var(--tint); }
@@ -601,11 +606,14 @@ const OVERDUE_DAYS = 7;
   }
 
   // ---------- รายการเคส
+  // รายการแสดงแค่ที่จำเป็น บรรทัดเดียวต่อเคส · รายละเอียดเต็ม (ดีลเลอร์ เซลล์ คำอธิบาย ชื่ออะไหล่) อยู่ในหน้ารายละเอียด
   const TICKET_COLS = [
     ['claim_id', 'Ticket', 'n col-id'], ['type', 'ประเภท', 'col-type'], ['abbr', 'ลูกค้า', 'col-abbr'],
-    ['branch_name', 'สาขา', 'col-branch'], ['province', 'จังหวัด / เซลล์', 'col-where'],
-    ['problem_category', 'หมวดปัญหา', 'col-cat'], ['days', 'ค้าง (วัน)', 'n col-days'], ['parts', 'อะไหล่ที่ขอเบิก', 'col-parts'],
+    ['branch_name', 'สาขา', 'col-branch'], ['province', 'จังหวัด', 'col-where'],
+    ['problem_category', 'หมวดปัญหา', 'col-cat'], ['parts', 'อะไหล่', 'n col-parts'], ['days', 'ค้าง (วัน)', 'n col-days'],
   ];
+  const shortCat = (s) => String(s || '').replace(/\s*\([^)]*\)\s*$/, '');   // "ปัญหาแบตเตอรี่ (Battery System)" → "ปัญหาแบตเตอรี่"
+  const partCount = (s) => String(s || '').split('\n').filter((x) => x).length;
 
   function renderTickets(rows) {
     const sorted = rows.slice().sort((a, b) => {
@@ -620,22 +628,24 @@ const OVERDUE_DAYS = 7;
     const start = (page - 1) * pageSize;
     const pageRows = sorted.slice(start, start + pageSize);
     let html = '<thead><tr>' + TICKET_COLS.map((c) => {
-      const sortable = c[0] !== 'parts';
+      const sortable = c[0] !== 'parts' && c[0] !== 'problem_category';
       return '<th class="' + c[2] + (sortable ? ' sortable' : '') + '"' + (sortable ? ' data-sort="' + c[0] + '"' : '') +
         (sortKey === c[0] ? ' aria-sort="' + (sortDir < 0 ? 'descending' : 'ascending') + '"' : '') + '>' +
         c[1] + (sortKey === c[0] ? (sortDir < 0 ? ' ↓' : ' ↑') : '') + '</th>';
     }).join('') + '</tr></thead><tbody>';
     if (!sorted.length) html += '<tr><td colspan="' + TICKET_COLS.length + '" class="empty">ไม่พบเคสตามตัวกรองนี้ ลองล้างตัวกรอง</td></tr>';
     pageRows.forEach((r) => {
+      const cat = shortCat(r.problem_category), pc = partCount(r.parts);
+      const line = [r.province, cat, pc ? 'อะไหล่ ' + pc + ' รายการ' : ''].filter((x) => x).map(esc).join(' · ');
       html += '<tr tabindex="0" data-id="' + esc(r.claim_id) + '" class="' + (String(r.claim_id) === openId ? 'current' : '') + '" aria-label="เปิดรายละเอียด ticket ' + esc(r.claim_id) + '">' +
         '<td class="n col-id">' + esc(r.claim_id) + ' <span class="mobile-meta">' + esc(r.type) + ', ' + esc(r.abbr) + '</span></td>' +
         '<td class="col-type">' + esc(r.type) + '</td>' +
         '<td class="col-abbr">' + esc(r.abbr) + '</td>' +
-        '<td class="col-branch">' + esc(r.branch_name) + (r.dealer_name && r.dealer_name !== r.branch_name ? '<span class="sub">' + esc(r.dealer_name) + '</span>' : '') + '</td>' +
-        '<td class="col-where">' + esc(r.province) + '<span class="sub">เซลล์ ' + esc(r.sales) + '</span></td>' +
-        '<td class="col-cat">' + esc(r.problem_category) + (r.problem_subcategory ? '<span class="sub">' + esc(r.problem_subcategory) + '</span>' : '') + '</td>' +
-        '<td class="n col-days' + (isLate(r.days) ? ' late-n' : '') + '">' + (r.days === null || r.days === undefined ? '-' : fmt(r.days)) + '</td>' +
-        '<td class="col-parts parts">' + esc(r.parts) + '</td></tr>';
+        '<td class="col-branch"><span class="clip" title="' + esc(r.branch_name) + '">' + esc(r.branch_name) + '</span><span class="mobile-line">' + line + '</span></td>' +
+        '<td class="col-where">' + esc(r.province) + '</td>' +
+        '<td class="col-cat"><span class="clip" title="' + esc(r.problem_category) + '">' + esc(cat || '-') + '</span></td>' +
+        '<td class="n col-parts">' + (pc ? fmt(pc) : '<span class="zero">-</span>') + '</td>' +
+        '<td class="n col-days' + (isLate(r.days) ? ' late-n' : '') + '">' + (r.days === null || r.days === undefined ? '-' : fmt(r.days)) + '</td></tr>';
     });
     $('tickets').innerHTML = html + '</tbody>';
     $('sortSel').value = sortKey + ':' + sortDir;
