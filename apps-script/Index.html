@@ -70,7 +70,7 @@
   .bhead { display: flex; align-items: baseline; gap: 24px; flex-wrap: wrap; margin-bottom: 12px; }
   .bhead h2 { margin: 0; font-size: 18px; font-weight: 600; }
   .bhead .hint { color: var(--ink-2); font-size: 13px; }
-  .bhead .right { margin-left: auto; display: flex; gap: 16px; align-items: center; }
+  .bhead .right { margin-left: auto; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
   .seg { display: inline-flex; gap: 20px; }
   .seg button { background: none; border: 0; padding: 2px 0; cursor: pointer; color: var(--ink-2); border-bottom: 2px solid transparent; }
   .seg button[aria-pressed="true"] { color: var(--brand-ink); border-bottom-color: var(--brand); font-weight: 500; }
@@ -937,7 +937,8 @@
     $('wmsDlg').setAttribute('aria-hidden', 'true');
     document.body.classList.remove('locked');
     $('wPin').value = '';
-    $('btnWms').focus();
+    if (!$('btnWms').disabled) $('btnWms').focus();
+    else { const h = $('ticketTitle'); h.setAttribute('tabindex', '-1'); h.focus(); }
   }
 
   function wmsProblems(res) {
@@ -955,8 +956,9 @@
     if (wmsBusy || wmsDone || !wmsStaff) return;
     const staff = $('wStaff').value, pin = $('wPin').value.trim();
     if (!staff) { wmsMsg('เลือกชื่อผู้เบิก', 'bad'); return; }
-    if (!pin) { wmsMsg('กรอก PIN', 'bad'); $('wPin').focus(); return; }
+    if (!/^\d{4,6}$/.test(pin)) { wmsMsg('PIN ต้องเป็นตัวเลข 4–6 หลัก', 'bad'); $('wPin').focus(); return; }
     const ids = Array.from(SELECTED);
+    $('wPin').value = '';   // ไม่ทิ้ง PIN ไว้ใน DOM ไม่ว่าผลเป็นอย่างไร
     wmsBusy = true; $('wProb').innerHTML = ''; wmsMsg('กำลังสร้างใบเบิก'); wmsSync();
     const fail = (text, res) => {
       $('wPin').value = '';
@@ -970,7 +972,7 @@
         wmsDone = true;
         $('wForm').hidden = true; $('wGo').hidden = true; $('wCancel').textContent = 'ปิด';
         $('wMsg').className = 'wmsg ok';
-        $('wMsg').innerHTML = 'สร้างใบ ' + esc(res.doc_no) + ' แล้ว' + (res.url ? ' <a href="' + esc(res.url) + '" target="_blank" rel="noopener">เปิดใน WMS</a>' : '');
+        $('wMsg').innerHTML = 'สร้างใบ ' + esc(res.doc_no) + ' แล้ว' + (' <a href="' + esc(/^https:\/\//.test(String(res.url || '')) ? res.url : WMS_BASE_URL + '/picks/' + encodeURIComponent(res.id)) + '" target="_blank" rel="noopener">เปิดใน WMS</a>');
         render();
       } else {
         fail((res && res.error) || 'สร้างใบเบิกไม่สำเร็จ', res);
