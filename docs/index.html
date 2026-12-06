@@ -506,8 +506,7 @@ const WMS_BASE_URL = "https://wms-dc.vercel.app";
   const IN_APPS_SCRIPT = !!(window.google && google.script && google.script.run);
   const API_URL = String(window.EM_API_URL || '').trim();
   const DEMO = !IN_APPS_SCRIPT && !API_URL && !!window.__MOCK_DATA__;
-  const CAN_CREATE = IN_APPS_SCRIPT || DEMO;   // สร้างใบเบิกได้เฉพาะในหน้า Apps Script (ต้องยืนยันตัวตน) และโหมดตัวอย่าง
-  const WMS_ACTIONS = ['listWmsStaff', 'createWmsPickSlip'];
+  const CAN_CREATE = IN_APPS_SCRIPT || !!API_URL || DEMO;   // สร้างใบเบิกได้ทุกโหมด · ยืนยันตัวตนด้วยชื่อ + PIN ของ WMS (token อยู่ฝั่ง Apps Script)
   const SELECTED = new Set();
 
   function api(name, arg) {
@@ -517,13 +516,19 @@ const WMS_BASE_URL = "https://wms-dc.vercel.app";
         return arg === undefined ? r[name]() : r[name](arg);
       }
       if (API_URL) {
-        if (WMS_ACTIONS.indexOf(name) >= 0) return reject(new Error('สร้างใบเบิกได้เฉพาะหน้า Apps Script'));
+        const netErr = (e) => new Error(e.message === 'Failed to fetch' ? 'เชื่อมต่อ Apps Script ไม่ได้ ตรวจว่า Deploy เป็น Anyone และ URL ลงท้าย /exec' : e.message);
+        if (name === 'createWmsPickSlip') {   // POST: PIN อยู่ใน body ไม่อยู่ใน URL · text/plain = ไม่มี preflight
+          return fetch(API_URL, { method: 'POST', redirect: 'follow', body: JSON.stringify(Object.assign({ action: name }, arg)) })
+            .then((res) => { if (!res.ok) throw new Error('เซิร์ฟเวอร์ตอบ ' + res.status); return res.json(); })
+            .then(resolve)
+            .catch((e) => reject(netErr(e)));
+        }
         const url = API_URL + (API_URL.indexOf('?') < 0 ? '?' : '&') + 'action=' + encodeURIComponent(name) +
           (arg === undefined ? '' : '&id=' + encodeURIComponent(arg));
         return fetch(url, { redirect: 'follow' })
           .then((res) => { if (!res.ok) throw new Error('เซิร์ฟเวอร์ตอบ ' + res.status); return res.json(); })
           .then((j) => (j && j.error ? reject(new Error(j.error)) : resolve(j)))
-          .catch((e) => reject(new Error(e.message === 'Failed to fetch' ? 'เชื่อมต่อ Apps Script ไม่ได้ ตรวจว่า Deploy เป็น Anyone และ URL ลงท้าย /exec' : e.message)));
+          .catch((e) => reject(netErr(e)));
       }
       if (DEMO) {
         if (name === 'listWmsStaff') return setTimeout(() => resolve(window.__MOCK_WMS__.staff()), 250);

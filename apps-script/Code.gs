@@ -717,7 +717,7 @@ function createWmsPickSlip(req) {
 }
 
 // ================================================================ web app
-// ?action=getData หรือ ?action=getTicketHistory&id=... → JSON (ให้หน้าเว็บบน GitHub Pages เรียก)
+// ?action=getData | getTicketHistory&id=... | listWmsStaff → JSON (ให้หน้าเว็บบน GitHub Pages เรียก) · สร้างใบเบิกใช้ doPost
 // ไม่มี action → หน้าเว็บของ Apps Script เอง
 function doGet(e) {
   const action = e && e.parameter && e.parameter.action;
@@ -732,9 +732,29 @@ function jsonOut_(action, params) {
   try {
     if (action === 'getData') body = getData();
     else if (action === 'getTicketHistory') body = getTicketHistory(params.id);
+    else if (action === 'listWmsStaff') body = listWmsStaff();
     else throw new Error('ไม่รู้จัก action: ' + action);
   } catch (err) {
     body = { error: String(err && err.message ? err.message : err) };
+  }
+  return ContentService.createTextOutput(JSON.stringify(body)).setMimeType(ContentService.MimeType.JSON);
+}
+
+// POST จากหน้า GitHub Pages (body เป็น text/plain JSON เพื่อไม่ติด CORS preflight)
+// {action:'createWmsPickSlip', claim_ids, staff, pin} → ผลเดียวกับ google.script.run · การยืนยันตัวตน = ชื่อ + PIN ของ WMS
+// ห้าม log body (มี PIN)
+function doPost(e) {
+  let body;
+  try {
+    const text = e && e.postData ? String(e.postData.contents || '') : '';
+    if (!text || text.length > 100000) throw new Error('คำขอไม่ถูกต้อง');
+    let req;
+    try { req = JSON.parse(text); } catch (err) { throw new Error('คำขอไม่ถูกต้อง'); }
+    if (!req || typeof req !== 'object' || Array.isArray(req)) throw new Error('คำขอไม่ถูกต้อง');
+    if (req.action !== 'createWmsPickSlip') throw new Error('ไม่รู้จัก action');
+    body = createWmsPickSlip({ claim_ids: req.claim_ids, staff: req.staff, pin: req.pin });
+  } catch (err) {
+    body = { ok: false, error: String(err && err.message ? err.message : err) };
   }
   return ContentService.createTextOutput(JSON.stringify(body)).setMimeType(ContentService.MimeType.JSON);
 }

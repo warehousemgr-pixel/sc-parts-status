@@ -14,7 +14,7 @@
 - หน้า SC แสดงเลข PK
 
 ## ไม่ทำ (non-goals)
-- ไม่สร้างใบจากหน้า GitHub Pages (ส่งได้แค่ GET และไม่มีที่เก็บ token) — ที่นั่นแสดงเลข PK อย่างเดียว
+- ~~ไม่สร้างใบจากหน้า GitHub Pages~~ — **เปลี่ยนแล้ว 2026-12-06:** ผู้ใช้ขอให้ GitHub Pages ติ๊กได้ (แบบ A) → เพิ่ม `doPost` (body text/plain JSON) + GET `?action=listWmsStaff` · token ยังอยู่ฝั่ง Apps Script · ความปลอดภัยเท่าเดิมเพราะหน้า Apps Script ก็ Deploy เป็น Anyone อยู่แล้ว การยืนยันตัวตนคือชื่อ + PIN ของ WMS · PIN ห้ามอยู่ใน URL
 - ไม่ยกเลิก/แก้ใบจากหน้า SC — ทำใน WMS
 - ไม่แก้ปัญหาเดิมที่ฟังก์ชันดูแลระบบ (`refreshSnapshot`, `probeTO`…) ถูกเรียกผ่าน google.script.run ได้ (แยกงาน)
 

@@ -1,6 +1,6 @@
 // ทดสอบในเครื่อง:  node tools/serve.js
 //   http://localhost:8080/          → เปิด docs/ แบบเดียวกับ GitHub Pages
-//   http://localhost:8081/exec      → API จำลองของ Apps Script (?action=getData | getTicketHistory&id=)
+//   http://localhost:8081/exec      → API จำลองของ Apps Script (GET ?action=getData | getTicketHistory&id= | listWmsStaff · POST createWmsPickSlip)
 // ใช้ข้อมูลสมมติจาก docs/demo-data.js เท่านั้น
 const http = require('http');
 const fs = require('fs');
@@ -30,7 +30,24 @@ http.createServer((req, res) => {
     res.end(JSON.stringify(body));
   };
   if (u.pathname !== '/exec') return send(404, { error: 'not found' });
+  if (req.method === 'POST') {   // เลียนแบบ doPost: {action:'createWmsPickSlip', claim_ids, staff, pin}
+    let text = '';
+    req.on('data', (c) => { text += c; });
+    req.on('end', () => {
+      let b;
+      try { b = JSON.parse(text); } catch (e) { return send(200, { ok: false, error: 'คำขอไม่ถูกต้อง' }); }
+      if (!b || b.action !== 'createWmsPickSlip') return send(200, { ok: false, error: 'ไม่รู้จัก action' });
+      const r = W.__MOCK_WMS__.create(b);
+      if (r && r.ok) (b.claim_ids || []).forEach((id) => {
+        const row = W.__MOCK_DATA__.rows.find((x) => String(x.claim_id) === String(id));
+        if (row) { row.wms_pk = r.doc_no; row.wms_slip_id = r.id; }
+      });
+      send(200, r);
+    });
+    return;
+  }
   const action = u.searchParams.get('action');
+  if (action === 'listWmsStaff') return send(200, W.__MOCK_WMS__.staff());
   if (action === 'getData') return send(200, W.__MOCK_DATA__);
   if (action === 'getTicketHistory') {
     const id = u.searchParams.get('id');

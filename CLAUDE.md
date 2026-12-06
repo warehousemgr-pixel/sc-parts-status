@@ -18,6 +18,7 @@ Google Apps Script (apps-script/Code.gs) ผูกกับ Google Sheet
    │  เขียนชีต: snapshot / meta / ไม่พบในไฟล์   (อ่าน: Data ลูกค้า)
    ▼
 doGet  ├─ ไม่มี action → หน้า Index.html (google.script.run)
+doPost └─ {action:createWmsPickSlip,…} (text/plain JSON) ← GitHub Pages สร้างใบเบิก WMS
        └─ ?action=getData | getTicketHistory&id= → JSON  ← docs/index.html บน GitHub Pages (fetch EM_API_URL)
 ```
 - **ไม่มี backend อื่น** — Apps Script คือ server ตัวเดียว · ไม่มี npm/package.json ใช้ Node ล้วนแค่ทดสอบ/สร้างไฟล์
@@ -49,7 +50,7 @@ node tools/serve.js        # ดูในเครื่อง (launch.json: doc
 - แยก **pure logic** (ไม่เรียก SpreadsheetApp/UrlFetchApp) ไว้ในส่วน "pure logic" เพื่อให้ test_logic.js ทดสอบได้
 - โค้ดที่ใช้ทั้งเซิร์ฟเวอร์และหน้าเว็บ ส่งผ่าน `sharedClientCode_()` (ใช้ `fn.toString()`) — ฟังก์ชันนั้นต้องไม่พึ่งตัวแปรภายนอก
 - action ใหม่ของ Web App ต้องเพิ่มทั้ง `jsonOut_` (GitHub Pages), ฟังก์ชัน global (google.script.run), `api()` ใน Index.html และ mock ใน `serve.js`/demo-data
-- `api()` ฝั่ง GitHub Pages ตอนนี้ใช้ **GET** + `&id=` เท่านั้น
+- `api()` ฝั่ง GitHub Pages: อ่านข้อมูลใช้ **GET** + `&id=` · `createWmsPickSlip` ใช้ **POST** ไป `doPost` (body text/plain JSON ไม่มี preflight) — ห้ามใส่ PIN/ข้อมูลลับใน URL
 - ความเป็นส่วนตัว: ข้อมูลที่ส่งออกหน้าเว็บต้องไม่มีชื่อ/เบอร์/LINE ลูกค้า · ข้อความดีลเลอร์ผ่าน `maskContact_` · ไม่ส่ง `comment` ของประวัติ
 - Web App Deploy เป็น **Anyone** (เพื่อ GitHub Pages) → endpoint ใดที่ **เขียน/สร้างข้อมูล** ต้องมีการยืนยันตัวตน ห้ามเปิดโล่ง
 
@@ -58,8 +59,8 @@ node tools/serve.js        # ดูในเครื่อง (launch.json: doc
 แล้ว `node tools/build.js` → commit/push → GitHub Pages อัปเดตเอง
 
 ## เชื่อม WMS DC
-ติ๊ก Ticket ในหน้า Apps Script → เลือกชื่อ + ใส่ PIN ของ WMS → `createWmsPickSlip` POST ไป WMS DC (wms-dc.vercel.app, repo แยกที่ `Desktop\WMS DC\wms-dc`)
-→ ได้ใบ PK **หนึ่งใบ** สำหรับทุก Ticket แล้วเขียนเลข PK ลงชีต · ใช้ได้เฉพาะหน้า Apps Script (GitHub Pages/โหมดตัวอย่างใช้ mock)
+ติ๊ก Ticket (ได้ทั้งหน้า Apps Script และ GitHub Pages) → เลือกชื่อ + ใส่ PIN ของ WMS → `createWmsPickSlip` POST ไป WMS DC (wms-dc.vercel.app, repo แยกที่ `Desktop\WMS DC\wms-dc`)
+→ ได้ใบ PK **หนึ่งใบ** สำหรับทุก Ticket แล้วเขียนเลข PK ลงชีต · หน้า Apps Script ใช้ google.script.run · GitHub Pages ใช้ GET `?action=listWmsStaff` + POST `doPost` · โหมดตัวอย่างใช้ `__MOCK_WMS__` · การยืนยันตัวตนคือชื่อ + PIN ของ WMS (token อยู่ใน Script Properties เท่านั้น)
 - **Script Property `WMS_TOKEN`** = ค่าเดียวกับ `SC_INTEGRATION_TOKEN` ที่ผู้ใช้ตั้งใน Vercel (ห้ามใส่ใน git/log/แชท) · `WMS_BASE_URL` เป็นค่าคงที่ใน Code.gs
 - ฟังก์ชัน public (google.script.run): `createWmsPickSlip({claim_ids, staff, pin})`, `listWmsStaff()` · ภายใน: `wmsFetch_`, `wmsResult_` (ข้อความไทยจาก `message` ของ WMS, `code` เก็บรหัส), `buildPickRequest_` (แยก missing/empty/linked/invalid_qty), `partsJsonByClaim_`
 - คอลัมน์ snapshot: `parts_json` (อะไหล่แบบมีโครงสร้าง) · `wms_pk` · `wms_slip_id` · refresh ทุก 15 นาทีดึงเลขใบจาก `/links` (meta `wms_links` = ok หรือข้อความผิดพลาด; ถ้าดึงไม่สำเร็จจะคงเลข PK เดิม)

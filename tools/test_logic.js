@@ -295,6 +295,7 @@ function wmsCtx(opts) {
     getRange: (r, col) => ({ setValue: (v) => c.written.push({ row: r, col, value: v }) }),
   }) }) };
   c.Logger = { log: (m) => c.logs.push(String(m)) };
+  c.ContentService = { MimeType: { JSON: 'json' }, createTextOutput: (t) => ({ text: t, setMimeType() { return this; } }) };
   vm.createContext(c);
   vm.runInContext(src, c);
   return c;
@@ -473,6 +474,31 @@ t('refresh: ดึงเลขใบสำเร็จ → เขียน PK �
   assert.strictEqual(snap.vals[0][pk], 'PK-1'); assert.strictEqual(snap.vals[0][slip], '1001');
   assert.strictEqual(snap.vals[200][pk], 'PK-201'); assert.strictEqual(snap.vals[100][pk], '');
   assert.ok(c.tables.meta.vals.some((r) => r[0] === 'wms_links' && r[1] === 'ok'));
+});
+
+t('doPost: สร้างใบเบิกจาก GitHub Pages ผ่าน body ไม่ log PIN', () => {
+  const c = wmsCtx({ rows: [{ claim_id: '11', parts_json: '[{"code":"A1","qty":2}]', wms_pk: '', wms_slip_id: '' }],
+    res: { code: 200, text: '{"ok":true,"id":5,"doc_no":"PK-5"}' } });
+  const out = JSON.parse(c.doPost({ postData: { contents: JSON.stringify({ action: 'createWmsPickSlip', claim_ids: ['11'], staff: 'ก', pin: '4321' }) } }).text);
+  assert.strictEqual(out.ok, true); assert.strictEqual(out.doc_no, 'PK-5');
+  assert.strictEqual(JSON.parse(c.fetched[0].options.payload).pin, '4321');
+  assert.ok(c.written.some((w) => w.value === 'PK-5'));
+  assert.ok(!c.logs.some((l) => l.indexOf('4321') >= 0));
+});
+t('doPost: body เสีย / action ผิด / ไม่มี body → {ok:false} ไม่เรียก WMS', () => {
+  const c = wmsCtx({ rows: [{ claim_id: '11', parts_json: '[{"code":"A1","qty":2}]', wms_pk: '' }] });
+  const post = (contents) => JSON.parse(c.doPost(contents === undefined ? {} : { postData: { contents } }).text);
+  assert.match(post('{').error, /คำขอไม่ถูกต้อง/);
+  assert.match(post('[1]').error, /คำขอไม่ถูกต้อง/);
+  assert.match(post(undefined).error, /คำขอไม่ถูกต้อง/);
+  assert.match(post('x'.repeat(100001)).error, /คำขอไม่ถูกต้อง/);
+  assert.match(post(JSON.stringify({ action: 'refreshSnapshot' })).error, /ไม่รู้จัก/);
+  assert.match(post(JSON.stringify({ action: 'createWmsPickSlip', claim_ids: ['11'], staff: 'ก', pin: '12' })).error, /PIN/);
+  assert.strictEqual(c.fetched.length, 0);
+});
+t('doGet ?action=listWmsStaff → รายชื่อ', () => {
+  const c = wmsCtx({ res: { code: 200, text: '{"ok":true,"staff":["ข","ก"]}' } });
+  assert.deepStrictEqual(JSON.parse(c.doGet({ parameter: { action: 'listWmsStaff' } }).text), ['ก', 'ข']);
 });
 
 console.log(`\nผ่านทั้งหมด ${n} ข้อ`);
