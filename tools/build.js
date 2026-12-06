@@ -29,6 +29,7 @@ abbrs.forEach(([abbr, count]) => {
     const days = rnd(30);
     const p = rnd(6);
     const partLines = [partsPool[rnd(5)] + ' ×1'].concat(rnd(2) ? [partsPool[rnd(5)] + ' ×2'] : []);
+    if (rows.length % 7 === 3) partLines.push('X-990 ชิ้นส่วนห้ามเบิก ×1');   // ตัวอย่างรหัส X (ห้ามเบิก)
     const partsJson = partLines.map((line) => {
       const i = line.lastIndexOf(' ×'), head = line.slice(0, i), sp = head.indexOf(' ');
       return { code: head.slice(0, sp), name: head.slice(sp + 1), qty: Number(line.slice(i + 2)) };
@@ -70,18 +71,22 @@ const mockHistory = `window.__MOCK_HISTORY__ = function (id) {
   ] };
 };`;
 
-// WMS สมมติ (หน้าเว็บเรียก listWmsStaff / createWmsPickSlip): PIN 0000 = ผิด · ticket ที่มีรหัส LMP-H = รหัสไม่พบ · อื่นๆ สำเร็จ
+// WMS สมมติ (หน้าเว็บเรียก listWmsStaff / createWmsPickSlip): PIN 0000 = ผิด · รหัสขึ้นต้น X = ห้ามเบิก · ticket ที่มีรหัส LMP-H = รหัสไม่พบ · อื่นๆ สำเร็จ
 const mockWms = `window.__MOCK_WMS__ = {
   staff: function () { return ['สมชาย คลังตัวอย่าง', 'สมหญิง คลังตัวอย่าง', 'ทดสอบ ระบบตัวอย่าง']; },
   create: function (req) {
     if (String(req.pin) === '0000') return { ok: false, error: 'PIN ไม่ถูกต้อง' };
-    const unknown = [];
+    const unknown = [], blocked = [];
     (req.claim_ids || []).forEach(function (id) {
       const r = window.__MOCK_DATA__.rows.find(function (x) { return String(x.claim_id) === String(id); });
       let lines = [];
       try { lines = JSON.parse((r && r.parts_json) || '[]'); } catch (e) { lines = []; }
-      lines.forEach(function (l) { if (String(l.code).toUpperCase() === 'LMP-H') unknown.push({ ticket_id: String(id), code: l.code }); });
+      lines.forEach(function (l) {
+        if (/^x/i.test(String(l.code).trim())) blocked.push({ ticket_id: String(id), code: l.code });
+        else if (String(l.code).toUpperCase() === 'LMP-H') unknown.push({ ticket_id: String(id), code: l.code });
+      });
     });
+    if (blocked.length) return { ok: false, error: 'มี Ticket ที่สร้างใบไม่ได้ กรุณาตรวจรายการ', blocked: blocked };
     if (unknown.length) return { ok: false, error: 'WMS ไม่รู้จักรหัสอะไหล่บางรายการ', unknown: unknown };
     const n = 9000 + Math.floor(Math.random() * 999);
     return { ok: true, id: 'mock-slip-' + n, doc_no: 'PK-2612-' + n, url: 'https://wms-dc.vercel.app/picks/mock-slip-' + n };

@@ -1001,6 +1001,7 @@ const WMS_BASE_URL = "https://wms-dc.vercel.app";
     (res.missing || []).forEach((id) => rows.push([id, '-', 'ไม่อยู่ในรายการแล้ว']));
     (res.empty || []).forEach((id) => rows.push([id, '-', 'ไม่มีอะไหล่']));
     (res.invalid_qty || []).forEach((q) => rows.push([q.ticket_id, q.code, 'จำนวนไม่ถูกต้อง (' + q.qty + ')']));
+    (res.blocked || []).forEach((b) => rows.push([b.ticket_id, b.code, 'รหัส X ห้ามเบิก']));
     if (!rows.length) return '';
     return '<table class="wprob"><thead><tr><th>Ticket</th><th>รหัส/ใบเดิม</th><th>ปัญหา</th></tr></thead><tbody>' +
       rows.map((x) => '<tr><td>' + esc(x[0]) + '</td><td>' + esc(x[1]) + '</td><td>' + esc(x[2]) + '</td></tr>').join('') + '</tbody></table>';

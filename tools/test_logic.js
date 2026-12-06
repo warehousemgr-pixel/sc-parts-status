@@ -501,4 +501,36 @@ t('doGet ?action=listWmsStaff → รายชื่อ', () => {
   assert.deepStrictEqual(JSON.parse(c.doGet({ parameter: { action: 'listWmsStaff' } }).text), ['ก', 'ข']);
 });
 
+t('buildPickRequest_: รหัสขึ้นต้น X/x ห้ามเบิก · X กลางรหัสเบิกได้', () => {
+  const rows = [
+    { claim_id: '1', parts_json: '[{"code":"X-990","qty":1},{"code":"A","qty":1}]', wms_pk: '' },
+    { claim_id: '2', parts_json: '[{"code":"x12","qty":1}]', wms_pk: '' },
+    { claim_id: '3', parts_json: '[{"code":"  X7","qty":2}]', wms_pk: '' },
+    { claim_id: '4', parts_json: '[{"code":"AX-1","qty":1},{"code":"BOX","qty":1}]', wms_pk: '' }];
+  const r = A.buildPickRequest_(['1', '2', '3', '4'], rows);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(r.blocked)), [
+    { ticket_id: '1', code: 'X-990' }, { ticket_id: '2', code: 'x12' }, { ticket_id: '3', code: '  X7' }]);
+  assert.deepStrictEqual(Array.from(r.tickets.map((x) => x.ticket_id)), ['4']);
+});
+t('buildPickRequest_: ส่ง to_no ต่อ Ticket (trim · ตัด 200 · ว่าง = ไม่ใส่)', () => {
+  const rows = [
+    { claim_id: '1', parts_json: '[{"code":"A","qty":1}]', wms_pk: '', to_no: ' TO00002642 ' },
+    { claim_id: '2', parts_json: '[{"code":"A","qty":1}]', wms_pk: '', to_no: 'TO00002642, TO00002650' },
+    { claim_id: '3', parts_json: '[{"code":"A","qty":1}]', wms_pk: '', to_no: '' },
+    { claim_id: '4', parts_json: '[{"code":"A","qty":1}]', wms_pk: '', to_no: 'T'.repeat(250) },
+    { claim_id: '5', parts_json: '[{"code":"A","qty":1}]', wms_pk: '' }];
+  const t5 = A.buildPickRequest_(['1', '2', '3', '4', '5'], rows).tickets;
+  assert.strictEqual(t5[0].to_no, 'TO00002642');
+  assert.strictEqual(t5[1].to_no, 'TO00002642, TO00002650');
+  assert.ok(!('to_no' in t5[2])); assert.ok(!('to_no' in t5[4]));
+  assert.strictEqual(t5[3].to_no.length, 200);
+});
+t('create: มีรหัส X → ไม่ POST คืน blocked', () => {
+  const c = wmsCtx({ rows: [{ claim_id: '11', parts_json: '[{"code":"X-1","qty":1}]', wms_pk: '' }] });
+  const r = c.createWmsPickSlip({ claim_ids: ['11'], staff: 'ก', pin: '1234' });
+  assert.strictEqual(r.ok, false);
+  assert.strictEqual(r.blocked[0].code, 'X-1');
+  assert.strictEqual(c.fetched.length, 0);
+});
+
 console.log(`\nผ่านทั้งหมด ${n} ข้อ`);

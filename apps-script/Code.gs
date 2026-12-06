@@ -199,7 +199,7 @@ function parseClaimIds_(input) {
 function buildPickRequest_(claimIds, rows) {
   const byId = {};
   (rows || []).forEach((r) => { byId[String(r.claim_id)] = r; });
-  const out = { tickets: [], missing: [], empty: [], linked: [], invalid_qty: [] };
+  const out = { tickets: [], missing: [], empty: [], linked: [], invalid_qty: [], blocked: [] };
   (claimIds || []).forEach((id) => {
     const r = byId[String(id)];
     if (!r) { out.missing.push(String(id)); return; }
@@ -215,8 +215,18 @@ function buildPickRequest_(claimIds, rows) {
         out.invalid_qty.push({ ticket_id: String(id), code: l.code, qty: l.qty });
       }
     });
+    // รหัสขึ้นต้นด้วย X/x ห้ามเบิกผ่านระบบนี้ — ไม่สร้างใบทั้งใบ แจ้งว่าติดรหัสไหน
+    lines.forEach((l) => {
+      if (/^x/i.test(String(l.code === null || l.code === undefined ? '' : l.code).trim())) {
+        bad = true;
+        out.blocked.push({ ticket_id: String(id), code: l.code });
+      }
+    });
     if (bad) return;
-    out.tickets.push({ ticket_id: String(id), lines: lines.map((l) => ({ code: l.code, qty: l.qty })) });
+    const t = { ticket_id: String(id), lines: lines.map((l) => ({ code: l.code, qty: l.qty })) };
+    const to = String(r.to_no === null || r.to_no === undefined ? '' : r.to_no).trim().slice(0, 200);
+    if (to) t.to_no = to;   // WMS ใช้เป็น "อ้างอิง (เลขใบต้นทาง)"
+    out.tickets.push(t);
   });
   return out;
 }
@@ -673,9 +683,9 @@ function createWmsPickSlip(req) {
     rows.forEach((r, i) => { rowNo[r.claim_id] = i + 2; });
 
     const pick = buildPickRequest_(ids, rows);
-    if (pick.missing.length || pick.empty.length || pick.linked.length || pick.invalid_qty.length) {
+    if (pick.missing.length || pick.empty.length || pick.linked.length || pick.invalid_qty.length || pick.blocked.length) {
       return { ok: false, error: 'มี Ticket ที่สร้างใบไม่ได้ กรุณาตรวจรายการ',
-        missing: pick.missing, empty: pick.empty, duplicates: pick.linked, invalid_qty: pick.invalid_qty };
+        missing: pick.missing, empty: pick.empty, duplicates: pick.linked, invalid_qty: pick.invalid_qty, blocked: pick.blocked };
     }
 
     // ข้อจำกัดของ WMS (sc.ts): รหัสอะไหล่ ≤ 100 ตัวอักษร · รวมไม่เกิน 2000 บรรทัด — ตรวจก่อนส่งเพื่อไม่ให้ทั้งคำขอถูกปฏิเสธ

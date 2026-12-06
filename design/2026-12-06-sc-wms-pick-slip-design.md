@@ -41,6 +41,10 @@ refreshSnapshot ทุก 15 นาที → GET /links → เติม wms_pk
 | `GET /api/integrations/sc/links?ids=1,2` | — | `[{ticket_id, slip_id, doc_no, status}]` (รับ `{links:[...]}` ด้วย) · ข้าม status `cancelled` |
 token ผิด → 401 · env ไม่ตั้ง → 503 · ลิงก์ไปใบ: `https://wms-dc.vercel.app/picks/<slip_id>`
 
+## เพิ่ม 2026-12-06 (ผู้ใช้อนุมัติ)
+- รหัสอะไหล่ขึ้นต้น X/x ห้ามเบิก: ไม่สร้างใบทั้งใบ แสดงตาราง "รหัส X ห้ามเบิก" (`blocked`) ไม่ POST
+- ส่ง `tickets[].to_no` (เลข TO จากคอลัมน์ `to_no`, trim, ≤200, ว่าง = ไม่ส่ง) · WMS ตั้ง "อ้างอิง (เลขใบต้นทาง)" = เลข TO อย่างเดียว · ไม่มี TO ยังสร้างได้ · งานฝั่ง WMS: `2026-12-06-wms-to-ref-handoff.md`
+
 ## ข้อเพิ่มจากการรีวิว (ตกลงแล้ว)
 1. `createWmsPickSlip` ตรวจ input เข้ม: claim_id เป็นตัวเลข ไม่ซ้ำ ≤200 และต้องอยู่ใน snapshot · staff ≤100 ตัวอักษร · PIN `^\d{4,6}$` · ห้าม log PIN
 2. PIN ผิดซ้ำล็อกบัญชีพนักงานได้ (ตัวนับเดียวกับหน้าเข้าระบบ WMS) — ยอมรับ แสดงข้อความ WMS ตามที่ได้
