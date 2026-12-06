@@ -7,7 +7,7 @@ const assert = require('assert');
 const src = fs.readFileSync(path.join(__dirname, '..', 'apps-script', 'Code.gs'), 'utf8');
 const ctx = {};
 vm.createContext(ctx);
-vm.runInContext(src + '\n;this.api = { normName_, typeOf_, buildCustomerMap_, partsByClaim_, buildSnapshotRows_, daysSince_, summarize_, TYPE_ORDER, sharedClientCode_, ageBuckets_, AGE_BUCKETS, historyRows_ };', ctx);
+vm.runInContext(src + '\n;this.api = { normName_, typeOf_, buildCustomerMap_, partsByClaim_, buildSnapshotRows_, daysSince_, summarize_, TYPE_ORDER, sharedClientCode_, ageBuckets_, AGE_BUCKETS, historyRows_, maskContact_ };', ctx);
 const A = ctx.api;
 let n = 0;
 const t = (name, fn) => { fn(); n++; console.log('ok -', name); };
@@ -135,6 +135,40 @@ t('doGet ?action= ส่ง JSON และแปลง error เป็น {error
   assert.strictEqual(JSON.parse(c3.doGet({ parameter: { action: 'getData' } }).text).rows.length, 1);
   assert.match(JSON.parse(c3.doGet({ parameter: { action: 'getTicketHistory', id: 'abc' } }).text).error, /ไม่ถูกต้อง/);
   assert.match(JSON.parse(c3.doGet({ parameter: { action: 'x' } }).text).error, /ไม่รู้จัก/);
+});
+
+t('maskContact_ ตัดเบอร์โทรไทยทุกรูปแบบ', () => {
+  const m = A.maskContact_;
+  assert.strictEqual(m('เบอร์สาย 065 5242609'), 'เบอร์สาย [ตัดเบอร์โทร]');
+  assert.strictEqual(m('โทร0812345678ด่วน'), 'โทร[ตัดเบอร์โทร]ด่วน');
+  assert.strictEqual(m('081-234-5678 / 02-123-4567'), '[ตัดเบอร์โทร] / [ตัดเบอร์โทร]');
+  assert.strictEqual(m('+66 81 234 5678'), '[ตัดเบอร์โทร]');
+  assert.strictEqual(m('081.234.5678'), '[ตัดเบอร์โทร]');
+});
+
+t('maskContact_ ไม่แตะรหัสไปรษณีย์ บ้านเลขที่ รหัสอะไหล่', () => {
+  const m = A.maskContact_;
+  const s = 'ที่อยู่ 592/17-19 ม.7 ต.ท่าตูม จ.ปราจีนบุรี 25140 รหัส 93031649028 ขับได้ 1-3 กิโล';
+  assert.strictEqual(m(s), s);
+  assert.strictEqual(m('ร้อยเอ็ด 45000 เบอร์ 065 5242609'), 'ร้อยเอ็ด 45000 เบอร์ [ตัดเบอร์โทร]');
+  assert.strictEqual(m(null), '');
+});
+
+t('maskContact_ ตัดลิงก์แผนที่และพิกัด', () => {
+  const m = A.maskContact_;
+  assert.strictEqual(m('พิกัด : google.com/maps/place/16°42\'33.0"N+102°41\'01.1"E/@1,2 จบ'), 'พิกัด : [ตัดลิงก์] จบ');
+  assert.strictEqual(m('https://maps.app.goo.gl/abc123 ครับ'), '[ตัดลิงก์] ครับ');
+  assert.strictEqual(m('อยู่ที่ 16.709123, 102.683611'), 'อยู่ที่ [ตัดพิกัด]');
+});
+
+t('buildSnapshotRows_ และหน้าเว็บได้ข้อความที่ตัดเบอร์แล้ว', () => {
+  const map = A.buildCustomerMap_(sheet);
+  const res = A.buildSnapshotRows_([{ claim_id: 1, type: 'claim', branch_name: 'โฮมโปร ทดสอบ', current_status: '3. ส่งเบิกอะไหล่แล้ว', problem_subcategory: 'ลูกค้าโทร 0891112222' }], [], map);
+  assert.strictEqual(res.rows[0].problem_subcategory, 'ลูกค้าโทร [ตัดเบอร์โทร]');
+  const c2 = {};
+  vm.createContext(c2);
+  vm.runInContext(A.sharedClientCode_() + ';this.out = maskContact_("โทร 0891112222");', c2);
+  assert.strictEqual(c2.out, 'โทร [ตัดเบอร์โทร]');
 });
 
 console.log(`\nผ่านทั้งหมด ${n} ข้อ`);

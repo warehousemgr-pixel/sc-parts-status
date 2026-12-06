@@ -107,6 +107,15 @@ function fetchAllPages_(dataset, params) {
 }
 
 // ================================================================ pure logic (ทดสอบได้ด้วย Node)
+// ตัดเบอร์โทร ลิงก์ (เช่น Google Maps) และพิกัด ออกจากข้อความที่ดีลเลอร์พิมพ์ ก่อนส่งออกหน้าเว็บ
+// เบอร์ไทย: ขึ้นต้น 0 หรือ +66 ตามด้วยตัวเลข 8–9 หลัก คั่นด้วยช่องว่าง . หรือ - ได้ (ไม่ตัดรหัสไปรษณีย์/บ้านเลขที่)
+function maskContact_(s) {
+  return String(s === null || s === undefined ? '' : s)
+    .replace(/(?:https?:\/\/|www\.)\S+|\b(?:[a-z0-9-]+\.)*(?:google\.[a-z.]+\/maps|goo\.gl|maps\.app\.goo\.gl)\S*/gi, '[ตัดลิงก์]')
+    .replace(/(^|[^\d])(?:\+66|0)(?:[\s.\-]?\d){8,9}(?![\d])/g, '$1[ตัดเบอร์โทร]')
+    .replace(/-?\d{1,3}\.\d{4,}\s*,\s*-?\d{1,3}\.\d{4,}/g, '[ตัดพิกัด]');
+}
+
 // ชื่อสาขาเทียบกันแบบไม่สนช่องว่างเกิน/ช่องว่างนำหน้า/อักขระล่องหน
 function normName_(s) {
   return String(s === null || s === undefined ? '' : s)
@@ -178,7 +187,7 @@ function buildSnapshotRows_(claims, parts, customerMap) {
       province: cust.province || normName_(c.branch_province) || 'ไม่ระบุ',
       sales: cust.sales || 'ไม่ระบุ',
       problem_category: c.problem_category || '',
-      problem_subcategory: c.problem_subcategory || '',
+      problem_subcategory: maskContact_(c.problem_subcategory),
       current_status: c.current_status || '',
       current_status_at: c.current_status_at || '',
       created_at: c.created_at || '',
@@ -374,7 +383,7 @@ function include_(name) {
 
 // โค้ดฟังก์ชันสรุปยอด ส่งให้หน้าเว็บใช้ตัวเดียวกัน
 function sharedClientCode_() {
-  return [summarize_.toString(), ageBuckets_.toString(),
+  return [summarize_.toString(), ageBuckets_.toString(), maskContact_.toString(),
     'const AGE_BUCKETS = ' + JSON.stringify(AGE_BUCKETS.map((b) => [b[0], b[1], b[2] === Infinity ? 1e9 : b[2]])) + ';',
     'const TYPE_ORDER = ' + JSON.stringify(TYPE_ORDER) + ';',
     'const OVERDUE_DAYS = ' + OVERDUE_DAYS + ';'].join('\n');
@@ -429,6 +438,7 @@ function getData() {
     const r = {};
     head.forEach((h, i) => { r[h] = v[i] === null || v[i] === undefined ? '' : String(v[i]); });
     r.days = daysSince_(r.current_status_at, now);
+    r.problem_subcategory = maskContact_(r.problem_subcategory);   // กันข้อมูลที่อยู่ในชีตก่อนอัปเดตรอบใหม่
     return r;
   });
   return { rows: rows, meta: meta };

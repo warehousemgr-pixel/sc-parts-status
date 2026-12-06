@@ -446,7 +446,7 @@
 
   function onData(data) {
     $('error').style.display = 'none';
-    ROWS = data.rows || [];
+    ROWS = (data.rows || []).map((r) => Object.assign({}, r, { problem_subcategory: maskContact_(r.problem_subcategory) }));
     TYPES = TYPE_ORDER.concat(Array.from(new Set(ROWS.map((r) => r.type))).filter((t) => TYPE_ORDER.indexOf(t) < 0));
     const u = data.meta && data.meta.updated_at;
     $('updated').textContent = u ? 'ข้อมูล ณ ' + new Date(u).toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + ' น.' : 'ยังไม่มีข้อมูล';
