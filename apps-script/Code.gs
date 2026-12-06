@@ -1,7 +1,7 @@
 /**
  * Web App สถานะ "ส่งเบิกอะไหล่แล้ว" (SC) — ดึงจาก API Data Center EM
  *
- * ดึงเฉพาะเคสที่สถานะปัจจุบันคือ "ส่งเบิกอะไหล่แล้ว" (ทุกประเภท) ทุกชั่วโมง
+ * ดึงเฉพาะเคสที่สถานะปัจจุบันคือ "ส่งเบิกอะไหล่แล้ว" (ทุกประเภท) ทุก 15 นาที
  * จับคู่สาขากับชีต "Data ลูกค้า" (ชื่อย่อ / จังหวัด / เซลล์) แล้วเขียนทับชีต snapshot
  * หน้าเว็บ (Index.html) อ่านจากชีต snapshot
  *
@@ -25,7 +25,7 @@ const CUSTOMER_SHEET = 'Data ลูกค้า';
 const SNAPSHOT_SHEET = 'snapshot';
 const UNMATCHED_SHEET = 'ไม่พบในไฟล์';
 const META_SHEET = 'meta';
-const UPDATE_EVERY_HOURS = 1;
+const UPDATE_EVERY_MINUTES = 15;   // คลังข้อมูล EM รับข้อมูลใหม่ทุก 15 นาที ถี่กว่านี้ไม่ได้ข้อมูลเพิ่ม (Apps Script ตั้งได้ 1, 5, 10, 15, 30)
 const OVERDUE_DAYS = 7;          // หน้าเว็บทำสีแดงเมื่อค้างเกินกี่วัน
 const PAGE_SIZE = 1000;
 const CLAIM_ID_CHUNK = 500;
@@ -447,8 +447,8 @@ function installTrigger() {
   ScriptApp.getProjectTriggers()
     .filter((t) => t.getHandlerFunction() === 'refreshSnapshot')
     .forEach((t) => ScriptApp.deleteTrigger(t));
-  ScriptApp.newTrigger('refreshSnapshot').timeBased().everyHours(UPDATE_EVERY_HOURS).create();
-  Logger.log('ตั้งแล้ว: refreshSnapshot ทุก ' + UPDATE_EVERY_HOURS + ' ชม.');
+  ScriptApp.newTrigger('refreshSnapshot').timeBased().everyMinutes(UPDATE_EVERY_MINUTES).create();
+  Logger.log('ตั้งแล้ว: refreshSnapshot ทุก ' + UPDATE_EVERY_MINUTES + ' นาที');
 }
 
 // ================================================================ web app

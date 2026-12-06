@@ -218,4 +218,17 @@ t('buildSnapshotRows_ ใส่ to_no และ historyRows_ ส่ง to_no', (
   assert.strictEqual(h[0].comment, undefined);
 });
 
+t('installTrigger ลบตัวเดิมแล้วตั้ง refreshSnapshot ทุก 15 นาที', () => {
+  const calls = [];
+  const c4 = { Logger: { log: () => {} }, ScriptApp: {
+    getProjectTriggers: () => [{ getHandlerFunction: () => 'refreshSnapshot' }, { getHandlerFunction: () => 'other' }],
+    deleteTrigger: () => calls.push('delete'),
+    newTrigger: (fn) => { calls.push('new ' + fn); const b = { timeBased: () => b, everyMinutes: (m) => { calls.push('minutes ' + m); return b; },
+      everyHours: (h) => { calls.push('hours ' + h); return b; }, create: () => calls.push('create') }; return b; },
+  } };
+  vm.createContext(c4);
+  vm.runInContext(src + ';installTrigger();', c4);
+  assert.strictEqual(calls.join(','), 'delete,new refreshSnapshot,minutes 15,create');
+});
+
 console.log(`\nผ่านทั้งหมด ${n} ข้อ`);

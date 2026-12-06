@@ -451,7 +451,7 @@
     const u = data.meta && data.meta.updated_at;
     $('updated').textContent = u ? 'ข้อมูล ณ ' + new Date(u).toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + ' น.' : 'ยังไม่มีข้อมูล';
     $('foot').textContent = u
-      ? 'ดึงจาก EMTogether อัตโนมัติทุกชั่วโมง แสดงเฉพาะเคสที่สถานะปัจจุบันคือ “ส่งเบิกอะไหล่แล้ว” และสาขาที่อยู่ในรายชื่อลูกค้า สีแดงคือค้างเกิน ' + OVERDUE_DAYS + ' วัน'
+      ? 'ดึงจาก EMTogether อัตโนมัติทุก 15 นาทีแสดงเฉพาะเคสที่สถานะปัจจุบันคือ “ส่งเบิกอะไหล่แล้ว” และสาขาที่อยู่ในรายชื่อลูกค้า สีแดงคือค้างเกิน ' + OVERDUE_DAYS + ' วัน'
       : 'ยังไม่มีข้อมูล ให้ผู้ดูแลระบบรัน refreshSnapshot ใน Apps Script';
     fillSelect('fType', TYPES);
     fillSelect('fAbbr', uniq('abbr'));

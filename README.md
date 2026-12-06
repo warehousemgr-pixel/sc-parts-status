@@ -10,7 +10,7 @@ Dashboard เคสที่สถานะปัจจุบันคือ **"
 | โฟลเดอร์ | ใช้ทำอะไร |
 |---|---|
 | `docs/` | หน้าเว็บบน GitHub Pages (`index.html`, `config.js`, `demo-data.js`, `logo.png`) |
-| `apps-script/` | โค้ด Google Apps Script: ดึง API Data Center EM ทุกชั่วโมง → Google Sheet → ส่ง JSON ให้หน้าเว็บ |
+| `apps-script/` | โค้ด Google Apps Script: ดึง API Data Center EM ทุก 15 นาที → Google Sheet → ส่ง JSON ให้หน้าเว็บ |
 | `tools/` | `test_logic.js` (ทดสอบ), `build.js` (สร้าง `docs/` จาก `apps-script/Index.html`), `serve.js` (ทดสอบในเครื่อง) |
 
 ## เชื่อมข้อมูลจริง
