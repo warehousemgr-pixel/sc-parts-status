@@ -7,7 +7,7 @@ const assert = require('assert');
 const src = fs.readFileSync(path.join(__dirname, '..', 'apps-script', 'Code.gs'), 'utf8');
 const ctx = {};
 vm.createContext(ctx);
-vm.runInContext(src + '\n;this.api = { normName_, typeOf_, buildCustomerMap_, partsByClaim_, buildSnapshotRows_, daysSince_, summarize_, TYPE_ORDER, sharedClientCode_, ageBuckets_, AGE_BUCKETS, historyRows_, maskContact_, docShapes_, toNumbersByClaim_ };', ctx);
+vm.runInContext(src + '\n;this.api = { normName_, typeOf_, buildCustomerMap_, partsByClaim_, buildSnapshotRows_, daysSince_, summarize_, TYPE_ORDER, sharedClientCode_, ageBuckets_, AGE_BUCKETS, historyRows_, maskContact_, docShapes_, toNumbersByClaim_, partsJsonByClaim_, parseClaimIds_, buildPickRequest_, pickSummary_, linksByTicket_ };', ctx);
 const A = ctx.api;
 let n = 0;
 const t = (name, fn) => { fn(); n++; console.log('ok -', name); };
@@ -229,6 +229,51 @@ t('installTrigger ลบตัวเดิมแล้วตั้ง refreshSna
   vm.createContext(c4);
   vm.runInContext(src + ';installTrigger();', c4);
   assert.strictEqual(calls.join(','), 'delete,new refreshSnapshot,minutes 15,create');
+});
+
+t('partsJsonByClaim_ เรียง seq, trim รหัส, qty เป็นตัวเลข', () => {
+  const by = A.partsJsonByClaim_([
+    { claim_id: 5, seq: 2, good_code: ' B2 ', good_name: 'สอง', qty: '2' },
+    { claim_id: 5, seq: 1, good_code: 'A1', good_name: 'หนึ่ง', qty: 1 },
+    { claim_id: 6, seq: 1, good_code: null, good_name: 'ไม่มีรหัส', qty: 1 }]);
+  assert.deepStrictEqual(JSON.parse(by[5]), [{ code: 'A1', name: 'หนึ่ง', qty: 1 }, { code: 'B2', name: 'สอง', qty: 2 }]);
+  assert.strictEqual(JSON.parse(by[6])[0].code, '');
+});
+t('buildSnapshotRows_ ใส่ parts_json และเลข PK', () => {
+  const map = A.buildCustomerMap_(sheet);
+  const res = A.buildSnapshotRows_([{ claim_id: 7, branch_name: 'โฮมโปร ทดสอบ', current_status: '3. ส่งเบิกอะไหล่แล้ว' },
+    { claim_id: 8, branch_name: 'โฮมโปร ทดสอบ', current_status: '3. ส่งเบิกอะไหล่แล้ว' }],
+    [{ claim_id: 7, seq: 1, good_code: 'A1', good_name: 'x', qty: 1 }], map, {}, { 7: { doc_no: 'PK-2612-0001', slip_id: 12 } });
+  assert.strictEqual(res.rows[0].wms_pk, 'PK-2612-0001');
+  assert.strictEqual(res.rows[0].wms_slip_id, '12');
+  assert.strictEqual(res.rows[1].parts_json, '[]');
+  assert.strictEqual(res.rows[1].wms_pk, '');
+});
+t('parseClaimIds_ ตัดซ้ำและปฏิเสธค่าผิด', () => {
+  assert.deepStrictEqual(Array.from(A.parseClaimIds_([' 11 ', '12', '11'])), ['11', '12']);
+  assert.throws(() => A.parseClaimIds_(['11', '1;2']), /ไม่ถูกต้อง/);
+  assert.throws(() => A.parseClaimIds_([]), /ยังไม่ได้เลือก/);
+  assert.throws(() => A.parseClaimIds_(Array.from({ length: 201 }, (_, i) => String(i + 1))), /200/);
+});
+t('buildPickRequest_: แยก missing / empty / linked', () => {
+  const rows = [
+    { claim_id: '1', parts_json: '[{"code":"A1","name":"x","qty":2}]', wms_pk: '' },
+    { claim_id: '2', parts_json: '[]', wms_pk: '' },
+    { claim_id: '3', parts_json: '[{"code":"A1","qty":1}]', wms_pk: 'PK-2612-0009' }];
+  const r = A.buildPickRequest_(['1', '2', '3', '4'], rows);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(r.tickets)), [{ ticket_id: '1', lines: [{ code: 'A1', qty: 2 }] }]);
+  assert.deepStrictEqual(Array.from(r.missing), ['4']);
+  assert.deepStrictEqual(Array.from(r.empty), ['2']);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(r.linked)), [{ ticket_id: '3', doc_no: 'PK-2612-0009' }]);
+});
+t('pickSummary_ นับรหัสไม่ซ้ำและรวมชิ้น', () => {
+  const s = A.pickSummary_([{ ticket_id: '1', lines: [{ code: 'a1', qty: 2 }, { code: 'B', qty: 1 }] }, { ticket_id: '2', lines: [{ code: ' A1', qty: 3 }] }]);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(s)), { tickets: 2, codes: 2, pieces: 6 });
+});
+t('linksByTicket_ รับ array หรือ {links} และข้ามใบที่ยกเลิก', () => {
+  const l = [{ ticket_id: '1', slip_id: 5, doc_no: 'PK-1', status: 'open' }, { ticket_id: '2', slip_id: 6, doc_no: 'PK-2', status: 'cancelled' }];
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(A.linksByTicket_(l))), { 1: { doc_no: 'PK-1', slip_id: 5 } });
+  assert.deepStrictEqual(Object.keys(A.linksByTicket_({ links: l })), ['1']);
 });
 
 console.log(`\nผ่านทั้งหมด ${n} ข้อ`);

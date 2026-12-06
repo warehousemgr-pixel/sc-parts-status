@@ -14,6 +14,7 @@
  */
 
 const BASE_URL = 'https://api.emmotor.co.th';
+const WMS_BASE_URL = 'https://wms-dc.vercel.app';
 const TARGET_STATUS_KEYWORD = 'ส่งเบิกอะไหล่แล้ว';
 const FALLBACK_STATUS = '3. ส่งเบิกอะไหล่แล้ว';   // ใช้เมื่ออ่าน status_list ไม่ได้
 
@@ -34,7 +35,7 @@ const CLAIM_ID_CHUNK = 500;
 const SNAPSHOT_COLUMNS = [
   'claim_id', 'type', 'abbr', 'branch_name', 'dealer_name', 'province', 'sales',
   'problem_category', 'problem_subcategory', 'current_status', 'current_status_at',
-  'created_at', 'parts_count', 'parts', 'to_no',
+  'created_at', 'parts_count', 'parts', 'to_no', 'parts_json', 'wms_pk', 'wms_slip_id',
 ];
 
 // ================================================================ auth / http
@@ -163,6 +164,77 @@ function partsByClaim_(parts) {
   return by;
 }
 
+// parts → { claim_id: JSON ของ [{code, name, qty}] } เรียงตาม seq (ใช้สร้างใบหยิบใน WMS)
+function partsJsonByClaim_(parts) {
+  const by = {};
+  (parts || []).slice()
+    .sort((a, b) => (a.claim_id - b.claim_id) || ((a.seq || 0) - (b.seq || 0)))
+    .forEach((p) => {
+      (by[p.claim_id] = by[p.claim_id] || []).push({
+        code: String(p.good_code === null || p.good_code === undefined ? '' : p.good_code).trim(),
+        name: p.good_name || '',
+        qty: Number(p.qty) || 0,
+      });
+    });
+  Object.keys(by).forEach((k) => { by[k] = JSON.stringify(by[k]); });
+  return by;
+}
+
+// รับรายการ claim_id จากหน้าเว็บ → string[] ไม่ซ้ำ คงลำดับ; ผิดรูปแบบ/เกินจำนวน = throw
+function parseClaimIds_(input) {
+  const seen = {};
+  const ids = [];
+  (input || []).forEach((x) => {
+    const id = String(x === null || x === undefined ? '' : x).trim();
+    if (!/^[0-9]+$/.test(id)) throw new Error('เลข ticket ไม่ถูกต้อง');
+    if (!seen[id]) { seen[id] = true; ids.push(id); }
+  });
+  if (!ids.length) throw new Error('ยังไม่ได้เลือก Ticket');
+  if (ids.length > 200) throw new Error('เลือกได้ไม่เกิน 200 Ticket');
+  return ids;
+}
+
+// rows = แถว snapshot → คำขอสร้างใบหยิบ + รายการที่ถูกคัดออก
+function buildPickRequest_(claimIds, rows) {
+  const byId = {};
+  (rows || []).forEach((r) => { byId[String(r.claim_id)] = r; });
+  const out = { tickets: [], missing: [], empty: [], linked: [] };
+  (claimIds || []).forEach((id) => {
+    const r = byId[String(id)];
+    if (!r) { out.missing.push(String(id)); return; }
+    if (r.wms_pk) { out.linked.push({ ticket_id: String(id), doc_no: r.wms_pk }); return; }
+    let lines = [];
+    try { lines = JSON.parse(r.parts_json || '[]'); } catch (e) { lines = []; }
+    if (!Array.isArray(lines) || !lines.length) { out.empty.push(String(id)); return; }
+    out.tickets.push({ ticket_id: String(id), lines: lines.map((l) => ({ code: l.code, qty: l.qty })) });
+  });
+  return out;
+}
+
+// สรุปก่อนยืนยัน — ใช้ทั้ง server และหน้าเว็บ (ส่งไปหน้าเว็บด้วย toString จึงห้ามพึ่งตัวแปรภายนอก)
+function pickSummary_(tickets) {
+  const codes = {};
+  let pieces = 0;
+  (tickets || []).forEach((t) => {
+    (t.lines || []).forEach((l) => {
+      codes[String(l.code).trim().toUpperCase()] = true;
+      pieces += Number(l.qty) || 0;
+    });
+  });
+  return { tickets: (tickets || []).length, codes: Object.keys(codes).length, pieces: pieces };
+}
+
+// คำตอบจาก WMS (array หรือ {links:[...]}) → { ticket_id: { doc_no, slip_id } } ข้ามใบที่ยกเลิก
+function linksByTicket_(body) {
+  const list = Array.isArray(body) ? body : ((body && body.links) || []);
+  const by = {};
+  list.forEach((l) => {
+    if (!l || l.status === 'cancelled' || !l.doc_no) return;
+    by[String(l.ticket_id)] = { doc_no: l.doc_no, slip_id: l.slip_id };
+  });
+  return by;
+}
+
 // เลขที่ TO อยู่ในช่อง quotation_no ของประวัติสถานะ (ตรวจด้วย probeTO: ขั้น "3. ส่งเบิกอะไหล่แล้ว" มี 29/30 เคส)
 // คืน { claim_id: 'TO… , TO…' } ไม่ซ้ำ เรียงใหม่สุดก่อน
 function toNumbersByClaim_(history) {
@@ -183,9 +255,11 @@ function toNumbersByClaim_(history) {
 
 // รวม claims + parts + ไฟล์ชื่อย่อ → { rows: แถวของ snapshot, unmatched: [{branch_name, dealer_name, count}] }
 // จับคู่ด้วย branch_name ก่อน ถ้าไม่พบลอง dealer_name; ไม่พบทั้งคู่ = ไม่แสดงในหน้าเว็บ
-function buildSnapshotRows_(claims, parts, customerMap, toByClaim) {
+function buildSnapshotRows_(claims, parts, customerMap, toByClaim, linkByClaim) {
   toByClaim = toByClaim || {};
+  linkByClaim = linkByClaim || {};
   const partText = partsByClaim_(parts);
+  const partJson = partsJsonByClaim_(parts);
   const rows = [];
   const unmatched = {};
   (claims || []).forEach((c) => {
@@ -213,6 +287,9 @@ function buildSnapshotRows_(claims, parts, customerMap, toByClaim) {
       parts_count: c.parts_count === null || c.parts_count === undefined ? '' : c.parts_count,
       parts: partText[c.claim_id] || '',
       to_no: toByClaim[c.claim_id] || '',
+      parts_json: partJson[c.claim_id] || '[]',
+      wms_pk: (linkByClaim[c.claim_id] || {}).doc_no || '',
+      wms_slip_id: linkByClaim[c.claim_id] && linkByClaim[c.claim_id].slip_id != null ? String(linkByClaim[c.claim_id].slip_id) : '',
     });
   });
   const list = Object.keys(unmatched).map((k) => unmatched[k]).sort((a, b) => b.count - a.count);
