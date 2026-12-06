@@ -7,7 +7,7 @@ const assert = require('assert');
 const src = fs.readFileSync(path.join(__dirname, '..', 'apps-script', 'Code.gs'), 'utf8');
 const ctx = {};
 vm.createContext(ctx);
-vm.runInContext(src + '\n;this.api = { normName_, typeOf_, buildCustomerMap_, partsByClaim_, buildSnapshotRows_, daysSince_, summarize_, TYPE_ORDER, sharedClientCode_, ageBuckets_, AGE_BUCKETS, historyRows_, maskContact_, docShapes_ };', ctx);
+vm.runInContext(src + '\n;this.api = { normName_, typeOf_, buildCustomerMap_, partsByClaim_, buildSnapshotRows_, daysSince_, summarize_, TYPE_ORDER, sharedClientCode_, ageBuckets_, AGE_BUCKETS, historyRows_, maskContact_, docShapes_, toNumbersByClaim_ };', ctx);
 const A = ctx.api;
 let n = 0;
 const t = (name, fn) => { fn(); n++; console.log('ok -', name); };
@@ -188,6 +188,34 @@ t('docShapes_ ไม่จับคำทั่วไป', () => {
 t('docShapes_ โหมดเลขเอกสารทุกแบบ', () => {
   assert.strictEqual(A.docShapes_('SVO-26110624 / DO-12345-000001', false).join(','), 'SVO-########,DO-#####-######');
   assert.strictEqual(A.docShapes_('โทร 0812345678', false).length, 0);
+});
+
+t('toNumbersByClaim_ เอาเลข TO จาก quotation_no ไม่ซ้ำ ใหม่สุดก่อน', () => {
+  const by = A.toNumbersByClaim_([
+    { claim_id: 1, changed_at: '2026-11-01T10:00:00+07:00', quotation_no: 'TO26110001' },
+    { claim_id: 1, changed_at: '2026-11-03T10:00:00+07:00', quotation_no: 'TO26110002' },
+    { claim_id: 1, changed_at: '2026-11-04T10:00:00+07:00', quotation_no: 'TO26110002' },
+    { claim_id: 2, changed_at: '2026-11-02T10:00:00+07:00', quotation_no: 'QT-123456' },
+    { claim_id: 3, changed_at: '2026-11-02T10:00:00+07:00', quotation_no: null },
+    { claim_id: 4, changed_at: '2026-11-02T10:00:00+07:00', quotation_no: 'to26119999' },
+  ]);
+  assert.strictEqual(by[1], 'TO26110002, TO26110001');
+  assert.strictEqual(by[2], undefined);
+  assert.strictEqual(by[3], undefined);
+  assert.strictEqual(by[4], 'TO26119999');
+});
+
+t('buildSnapshotRows_ ใส่ to_no และ historyRows_ ส่ง to_no', () => {
+  const map = A.buildCustomerMap_(sheet);
+  const res = A.buildSnapshotRows_([{ claim_id: 7, type: 'claim', branch_name: 'โฮมโปร ทดสอบ', current_status: '3. ส่งเบิกอะไหล่แล้ว' },
+    { claim_id: 8, type: 'claim', branch_name: 'โฮมโปร ทดสอบ', current_status: '3. ส่งเบิกอะไหล่แล้ว' }], [], map, { 7: 'TO26110007' });
+  assert.strictEqual(res.rows[0].to_no, 'TO26110007');
+  assert.strictEqual(res.rows[1].to_no, '');
+  assert.strictEqual(A.buildSnapshotRows_([{ claim_id: 9, branch_name: 'โฮมโปร ทดสอบ', current_status: '3. ส่งเบิกอะไหล่แล้ว' }], [], map).rows[0].to_no, '');
+  const h = A.historyRows_([{ status: 'x', changed_at: '1', quotation_no: 'TO26110007', comment: 'ลับ' }, { status: 'y', changed_at: '2', quotation_no: 'QT-1' }]);
+  assert.strictEqual(h[0].to_no, 'TO26110007');
+  assert.strictEqual(h[1].to_no, '');
+  assert.strictEqual(h[0].comment, undefined);
 });
 
 console.log(`\nผ่านทั้งหมด ${n} ข้อ`);

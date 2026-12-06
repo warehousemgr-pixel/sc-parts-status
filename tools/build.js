@@ -43,6 +43,7 @@ abbrs.forEach(([abbr, count]) => {
       created_at: new Date(Date.now() - (days + 2 + rnd(10)) * 86400000).toISOString(),
       parts_count: '1',
       parts: [partsPool[rnd(5)] + ' ×1'].concat(rnd(2) ? [partsPool[rnd(5)] + ' ×2'] : []).join('\n'),
+      to_no: rnd(8) ? 'TO0000' + String(id).slice(-4) : '',
       days,
     });
   }
@@ -56,7 +57,7 @@ const mockHistory = `window.__MOCK_HISTORY__ = function (id) {
   return { rows: [
     { status: '1. รอตรวจสอบ', changed_at: new Date(t1).toISOString(), changed_by: 'ผู้ใช้ตัวอย่าง A', responsible: 'ทีมบริการตัวอย่าง', svo_no: '', tracking_no: '' },
     { status: '2. อนุมัติ', changed_at: new Date(mid).toISOString(), changed_by: 'ผู้ใช้ตัวอย่าง B', responsible: 'ทีมบริการตัวอย่าง', svo_no: 'SVO-0000' + (id % 97), tracking_no: '' },
-    { status: '3. ส่งเบิกอะไหล่แล้ว', changed_at: r.current_status_at, changed_by: 'ผู้ใช้ตัวอย่าง C', responsible: 'คลังตัวอย่าง', svo_no: '', tracking_no: '' },
+    { status: '3. ส่งเบิกอะไหล่แล้ว', changed_at: r.current_status_at, changed_by: 'ผู้ใช้ตัวอย่าง C', responsible: 'คลังตัวอย่าง', svo_no: '', tracking_no: '', to_no: r.to_no },
   ] };
 };`;
 

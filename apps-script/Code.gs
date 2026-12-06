@@ -34,7 +34,7 @@ const CLAIM_ID_CHUNK = 500;
 const SNAPSHOT_COLUMNS = [
   'claim_id', 'type', 'abbr', 'branch_name', 'dealer_name', 'province', 'sales',
   'problem_category', 'problem_subcategory', 'current_status', 'current_status_at',
-  'created_at', 'parts_count', 'parts',
+  'created_at', 'parts_count', 'parts', 'to_no',
 ];
 
 // ================================================================ auth / http
@@ -163,9 +163,28 @@ function partsByClaim_(parts) {
   return by;
 }
 
+// เลขที่ TO อยู่ในช่อง quotation_no ของประวัติสถานะ (ตรวจด้วย probeTO: ขั้น "3. ส่งเบิกอะไหล่แล้ว" มี 29/30 เคส)
+// คืน { claim_id: 'TO… , TO…' } ไม่ซ้ำ เรียงใหม่สุดก่อน
+function toNumbersByClaim_(history) {
+  const by = {};
+  (history || [])
+    .filter((h) => h && h.quotation_no)
+    .slice()
+    .sort((a, b) => (a.changed_at < b.changed_at ? 1 : a.changed_at > b.changed_at ? -1 : 0))
+    .forEach((h) => {
+      (String(h.quotation_no).toUpperCase().match(/\bTO\d{4,}\b/g) || []).forEach((no) => {
+        const list = by[h.claim_id] = by[h.claim_id] || [];
+        if (list.indexOf(no) < 0) list.push(no);
+      });
+    });
+  Object.keys(by).forEach((k) => { by[k] = by[k].join(', '); });
+  return by;
+}
+
 // รวม claims + parts + ไฟล์ชื่อย่อ → { rows: แถวของ snapshot, unmatched: [{branch_name, dealer_name, count}] }
 // จับคู่ด้วย branch_name ก่อน ถ้าไม่พบลอง dealer_name; ไม่พบทั้งคู่ = ไม่แสดงในหน้าเว็บ
-function buildSnapshotRows_(claims, parts, customerMap) {
+function buildSnapshotRows_(claims, parts, customerMap, toByClaim) {
+  toByClaim = toByClaim || {};
   const partText = partsByClaim_(parts);
   const rows = [];
   const unmatched = {};
@@ -193,6 +212,7 @@ function buildSnapshotRows_(claims, parts, customerMap) {
       created_at: c.created_at || '',
       parts_count: c.parts_count === null || c.parts_count === undefined ? '' : c.parts_count,
       parts: partText[c.claim_id] || '',
+      to_no: toByClaim[c.claim_id] || '',
     });
   });
   const list = Object.keys(unmatched).map((k) => unmatched[k]).sort((a, b) => b.count - a.count);
@@ -388,17 +408,24 @@ function refreshSnapshotRun_() {
   const statuses = targetStatuses_(x.info);
   const claims = fetchAllPages_('service.claims', { current_status: statuses.join(',') });
 
-  let parts = [];
-  if (x.info['service.claim_parts']) {
-    const ids = claims.map((c) => c.claim_id);
+  const ids = claims.map((c) => c.claim_id);
+  const byIds = (dataset) => {
+    let rows = [];
     for (let i = 0; i < ids.length; i += CLAIM_ID_CHUNK) {
-      parts = parts.concat(fetchAllPages_('service.claim_parts', { claim_id: ids.slice(i, i + CLAIM_ID_CHUNK).join(',') }));
+      rows = rows.concat(fetchAllPages_(dataset, { claim_id: ids.slice(i, i + CLAIM_ID_CHUNK).join(',') }));
     }
-  } else {
-    Logger.log('ไม่มีสิทธิ์ service.claim_parts — ข้ามรายการอะไหล่');
-  }
+    return rows;
+  };
 
-  const result = buildSnapshotRows_(claims, parts, customerMap);
+  let parts = [];
+  if (x.info['service.claim_parts']) parts = byIds('service.claim_parts');
+  else Logger.log('ไม่มีสิทธิ์ service.claim_parts — ข้ามรายการอะไหล่');
+
+  let toByClaim = {};
+  if (x.info['service.claim_status_history']) toByClaim = toNumbersByClaim_(byIds('service.claim_status_history'));
+  else Logger.log('ไม่มีสิทธิ์ service.claim_status_history — ข้ามเลขที่ TO');
+
+  const result = buildSnapshotRows_(claims, parts, customerMap, toByClaim);
   writeTable_(SNAPSHOT_SHEET, SNAPSHOT_COLUMNS, result.rows.map((r) => SNAPSHOT_COLUMNS.map((c) => String(r[c]))));
   writeTable_(UNMATCHED_SHEET, ['branch_name', 'dealer_name', 'จำนวนเคส'],
     result.unmatched.map((u) => [u.branch_name, u.dealer_name, String(u.count)]));
@@ -409,6 +436,7 @@ function refreshSnapshotRun_() {
     ['statuses', statuses.join(' , ')],
     ['claims_from_api', String(claims.length)],
     ['shown', String(result.rows.length)],
+    ['with_to_no', String(result.rows.filter((r) => r.to_no).length)],
     ['unmatched_claims', String(claims.length - result.rows.length)],
   ]);
   Logger.log('ดึงจาก API ' + claims.length + ' เคส · แสดง ' + result.rows.length + ' · ไม่พบในไฟล์ชื่อย่อ ' +
@@ -466,6 +494,7 @@ function historyRows_(rows) {
       status: h.status || '', changed_at: h.changed_at || '',
       changed_by: h.changed_by_name || '', responsible: h.responsible_name || '',
       svo_no: h.svo_no || '', tracking_no: h.tracking_no || '',
+      to_no: (String(h.quotation_no || '').toUpperCase().match(/\bTO\d{4,}\b/g) || []).join(', '),
     }))
     .sort((a, b) => (a.changed_at < b.changed_at ? -1 : a.changed_at > b.changed_at ? 1 : 0));
 }
