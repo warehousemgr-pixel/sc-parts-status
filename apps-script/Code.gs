@@ -273,6 +273,19 @@ function targetStatuses_(info) {
   return list.length ? list : [FALLBACK_STATUS];
 }
 
+// หาเลขเอกสารในค่าหนึ่งช่อง แล้วคืน "รูปร่าง" (ตัวเลขเป็น #) เช่น TO-12345 → TO-##### — ไม่คืนข้อความจริง
+// toOnly=true: เฉพาะเลขที่ขึ้นต้น TO / T.O / ทีโอ · false: เลขเอกสารทุกแบบ (SVO-, SO-, DO-, TO- ...)
+function docShapes_(value, toOnly) {
+  const s = String(value === null || value === undefined ? '' : value);
+  const re = toOnly
+    ? /(?:^|[^A-Za-z])(T\.?O[\s\-.:#]*\d[\w\-\/]*)|(ทีโอ[\s\-.:#]*\d[\w\-\/]*)/g
+    : /(?:^|[^A-Za-z])([A-Z]{2,4}[\-\s]?\d{5,}[\w\-]*)/g;
+  const out = [];
+  let m;
+  while ((m = re.exec(s))) out.push((m[1] || m[2]).replace(/\d/g, '#'));
+  return out;
+}
+
 // ================================================================ run these
 function testConnection() {
   const me = emGet_('/v1/me', {});
@@ -297,6 +310,63 @@ function probeTypes() {
   });
   Logger.log('--- เคสสถานะเป้าหมาย ' + claims.length + ' ใบ ---');
   Object.keys(count).sort().forEach((k) => Logger.log(count[k] + '  ' + k));
+}
+
+// ตรวจว่า API มี "เลขที่ TO" ไหม และอยู่ช่องไหน — อ่านอย่างเดียว ไม่เขียนชีต
+// log แค่ชื่อตาราง/คอลัมน์ และรูปร่างของเลข (ตัวเลขเป็น #) ไม่มีข้อมูลลูกค้า
+function probeTO() {
+  const SAMPLE = 30;
+  const SKIP = /^(vin_no|chassis_number|motor_number|battery_number|enduser_|dealer_technician_)/;
+  const x = datasetInfo_();
+
+  Logger.log('=== 1) คอลัมน์ที่แผนกนี้เห็น ===');
+  (x.me.datasets || []).forEach((d) => {
+    const cols = d.columns || [];
+    Logger.log(d.name + ' (' + cols.length + '): ' + cols.join(', '));
+    const hint = cols.filter((c) => /(^|_)(to|transfer|doc|ref|dms)(_|$)|order_no|to_no/i.test(c));
+    if (hint.length) Logger.log('   ↳ ชื่อน่าสนใจ: ' + hint.join(', '));
+  });
+
+  const statuses = targetStatuses_(x.info);
+  const claims = fetchAllPages_('service.claims', { current_status: statuses.join(',') }).slice(0, SAMPLE);
+  const ids = claims.map((c) => c.claim_id);
+  Logger.log('=== 2) สแกน ' + ids.length + ' เคสสถานะ "' + TARGET_STATUS_KEYWORD + '" ===');
+
+  const toHits = {}, docHits = {};
+  const add = (bag, key, shape, id) => {
+    const b = bag[key] = bag[key] || { shapes: {}, ids: {} };
+    b.shapes[shape] = (b.shapes[shape] || 0) + 1;
+    b.ids[id] = true;
+  };
+  const scan = (dataset, rows, stepOf) => rows.forEach((r) => Object.keys(r).forEach((col) => {
+    if (SKIP.test(col)) return;
+    const key = dataset + '.' + col + (stepOf ? '  [ขั้น ' + stepOf(r) + ']' : '');
+    docShapes_(r[col], true).forEach((sh) => add(toHits, key, sh, r.claim_id));
+    docShapes_(r[col], false).forEach((sh) => add(docHits, dataset + '.' + col, sh, r.claim_id));
+  }));
+
+  scan('claims', claims);
+  const tryScan = (dataset, stepOf) => {
+    if (!x.info[dataset]) { Logger.log(dataset + ': แผนกนี้ไม่มีสิทธิ์ — ข้าม'); return; }
+    const rows = [];
+    for (let i = 0; i < ids.length; i += 500) rows.push.apply(rows, fetchAllPages_(dataset, { claim_id: ids.slice(i, i + 500).join(',') }));
+    Logger.log(dataset + ': ' + rows.length + ' แถว');
+    scan(dataset.replace('service.', ''), rows, stepOf);
+  };
+  tryScan('service.claim_status_history', (r) => r.status);
+  tryScan('service.claim_comments', null);
+  tryScan('service.claim_parts', null);
+
+  const show = (bag) => Object.keys(bag).sort().forEach((k) => {
+    const b = bag[k];
+    Logger.log('  ' + k + '  พบใน ' + Object.keys(b.ids).length + '/' + ids.length + ' เคส  รูปแบบ: ' +
+      Object.keys(b.shapes).map((s) => s + ' ×' + b.shapes[s]).join(', '));
+  });
+  Logger.log('=== 3) เลขเอกสารทุกแบบที่เจอ (ดูว่ามีแบบไหนบ้าง) ===');
+  show(docHits);
+  Logger.log('=== 4) สรุป: เลขที่ TO ===');
+  if (Object.keys(toHits).length) show(toHits);
+  else Logger.log('  ไม่พบเลขที่ขึ้นต้น TO ในข้อมูลที่แผนกนี้เห็น — เลข TO น่าจะอยู่แค่ในระบบ DMS ต้องขอผู้ดูแลคลังข้อมูลเพิ่มคอลัมน์');
 }
 
 function refreshSnapshot() {

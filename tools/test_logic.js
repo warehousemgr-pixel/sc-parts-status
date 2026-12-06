@@ -7,7 +7,7 @@ const assert = require('assert');
 const src = fs.readFileSync(path.join(__dirname, '..', 'apps-script', 'Code.gs'), 'utf8');
 const ctx = {};
 vm.createContext(ctx);
-vm.runInContext(src + '\n;this.api = { normName_, typeOf_, buildCustomerMap_, partsByClaim_, buildSnapshotRows_, daysSince_, summarize_, TYPE_ORDER, sharedClientCode_, ageBuckets_, AGE_BUCKETS, historyRows_, maskContact_ };', ctx);
+vm.runInContext(src + '\n;this.api = { normName_, typeOf_, buildCustomerMap_, partsByClaim_, buildSnapshotRows_, daysSince_, summarize_, TYPE_ORDER, sharedClientCode_, ageBuckets_, AGE_BUCKETS, historyRows_, maskContact_, docShapes_ };', ctx);
 const A = ctx.api;
 let n = 0;
 const t = (name, fn) => { fn(); n++; console.log('ok -', name); };
@@ -169,6 +169,25 @@ t('buildSnapshotRows_ และหน้าเว็บได้ข้อคว�
   vm.createContext(c2);
   vm.runInContext(A.sharedClientCode_() + ';this.out = maskContact_("โทร 0891112222");', c2);
   assert.strictEqual(c2.out, 'โทร [ตัดเบอร์โทร]');
+});
+
+t('docShapes_ หาเลข TO และคืนแค่รูปร่าง', () => {
+  const d = (v) => A.docShapes_(v, true).join(',');
+  assert.strictEqual(d('เลขที่ TO-2611001234'), 'TO-##########');
+  assert.strictEqual(d('TO2611001234 ส่งแล้ว'), 'TO##########');
+  assert.strictEqual(d('T.O. 12345'), 'T.O. #####');
+  assert.strictEqual(d('ทีโอ 778899'), 'ทีโอ ######');
+  assert.strictEqual(d('(TO:55555)'), 'TO:#####');
+});
+
+t('docShapes_ ไม่จับคำทั่วไป', () => {
+  const d = (v) => A.docShapes_(v, true).length;
+  ['TOTAL 5 ชิ้น', 'TOYOTA 2020', 'Battery To 5', 'AUTO 123', 'PHOTO1234', '', null].forEach((v) => assert.strictEqual(d(v), 0, String(v)));
+});
+
+t('docShapes_ โหมดเลขเอกสารทุกแบบ', () => {
+  assert.strictEqual(A.docShapes_('SVO-26110624 / DO-12345-000001', false).join(','), 'SVO-########,DO-#####-######');
+  assert.strictEqual(A.docShapes_('โทร 0812345678', false).length, 0);
 });
 
 console.log(`\nผ่านทั้งหมด ${n} ข้อ`);
