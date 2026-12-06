@@ -10,11 +10,14 @@
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
   :root {
-    --ink: #1E252B;
-    --ink-2: #5B6670;
-    --rule: #DDE2E6;
-    --tint: #F4F6F7;
-    --bar: #9AA4AD;
+    --ink: #14211B;
+    --ink-2: #56645C;
+    --rule: #DCE4DF;
+    --tint: #EFF7F2;
+    --brand: #009739;      /* เขียวจากโลโก้ EM */
+    --brand-ink: #00702B;  /* เขียวเข้ม สำหรับตัวอักษร (อ่านง่ายบนพื้นขาว) */
+    --brand-line: #BFDFCA;
+    --bar: #6CBF88;
     --late: #B3261E;
     --pad: 32px;
     --ease: cubic-bezier(.2, .7, .2, 1);
@@ -27,13 +30,13 @@
     font-size: 15px; line-height: 1.6; font-variant-numeric: tabular-nums;
   }
   body.locked { overflow: hidden; }
-  :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  :focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
   button, select, input { font: inherit; color: inherit; }
   .wrap { max-width: 1280px; margin: 0 auto; padding: 0 var(--pad); }
-  .linkbtn { background: none; border: 0; padding: 0; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; font-size: 13px; }
+  .linkbtn { background: none; border: 0; padding: 0; color: var(--brand-ink); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; font-size: 13px; }
 
   /* ---------- header */
-  .top { border-bottom: 1px solid var(--rule); }
+  .top { border-top: 4px solid var(--brand); border-bottom: 1px solid var(--rule); }
   .top .wrap { display: flex; align-items: center; gap: 20px; min-height: 64px; }
   .top img { height: 26px; display: block; }
   .top h1 { margin: 0; font-size: 17px; font-weight: 600; }
@@ -44,11 +47,12 @@
   .strip button { appearance: none; background: none; border: 0; border-right: 1px solid var(--rule); text-align: left; padding: 22px 24px 18px; cursor: pointer; position: relative; }
   .strip button:first-child { padding-left: 0; }
   .strip button:last-child { border-right: 0; }
-  .strip button::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 3px; background: var(--ink); transform: scaleX(0); transform-origin: left; transition: transform .25s var(--ease); }
+  .strip button::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 3px; background: var(--brand); transform: scaleX(0); transform-origin: left; transition: transform .25s var(--ease); }
   .strip button[aria-pressed="true"]::after { transform: scaleX(1); }
   .strip button:hover .name { color: var(--ink); }
   .strip .name { display: block; font-size: 14px; color: var(--ink-2); }
-  .strip button[aria-pressed="true"] .name { color: var(--ink); font-weight: 600; }
+  .strip button[aria-pressed="true"] .name { color: var(--brand-ink); font-weight: 600; }
+  .strip button[aria-pressed="true"] .num { color: var(--brand-ink); }
   .strip .num { display: block; font-size: 44px; line-height: 1.1; font-weight: 500; margin: 4px 0 6px; }
   .strip .late { display: block; font-size: 13px; color: var(--ink-2); }
   .strip .late b { color: var(--late); font-weight: 600; }
@@ -59,7 +63,8 @@
   .fgrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) 120px minmax(0, 1.4fr) auto; gap: 12px; align-items: end; }
   .fgrid label { display: block; font-size: 13px; color: var(--ink-2); }
   .fgrid select, .fgrid input { display: block; width: 100%; margin-top: 4px; height: 38px; padding: 0 10px; border: 1px solid var(--rule); border-radius: 6px; background: #fff; }
-  .fgrid select:hover, .fgrid input:hover { border-color: var(--ink-2); }
+  .fgrid select:hover, .fgrid input:hover, .sortsel:hover { border-color: var(--brand); }
+  .fgrid select:focus, .fgrid input:focus, .sortsel:focus { border-color: var(--brand); outline: none; box-shadow: 0 0 0 3px rgba(0, 151, 57, .15); }
   .fgrid .clear { height: 38px; padding: 0 4px; }
 
   /* ---------- sections */
@@ -70,7 +75,7 @@
   .bhead .right { margin-left: auto; display: flex; gap: 16px; align-items: center; }
   .seg { display: inline-flex; gap: 20px; }
   .seg button { background: none; border: 0; padding: 2px 0; cursor: pointer; color: var(--ink-2); border-bottom: 2px solid transparent; }
-  .seg button[aria-pressed="true"] { color: var(--ink); border-bottom-color: var(--ink); font-weight: 500; }
+  .seg button[aria-pressed="true"] { color: var(--brand-ink); border-bottom-color: var(--brand); font-weight: 500; }
   .sortsel { height: 34px; border: 1px solid var(--rule); border-radius: 6px; padding: 0 8px; background: #fff; font-size: 14px; }
 
   /* ---------- aging chart */
@@ -101,10 +106,25 @@
   th.sortable[aria-sort] { color: var(--ink); }
   .clickrows tbody tr[data-key], .clickrows tbody tr[data-id] { cursor: pointer; }
   .clickrows tbody tr[data-key]:hover td, .clickrows tbody tr[data-id]:hover td { background: var(--tint); }
-  #summary tbody tr[aria-selected="true"] td { background: var(--tint); font-weight: 600; }
+  #summary tbody tr[aria-selected="true"] td { background: var(--tint); font-weight: 600; color: var(--brand-ink); }
+  #summary tbody tr[aria-selected="true"] td:first-child { box-shadow: inset 3px 0 0 var(--brand); padding-left: 10px; }
   #tickets tbody tr.current td { background: var(--tint); }
-  .share { display: block; height: 3px; background: var(--rule); margin-top: 6px; max-width: 160px; }
-  .share i { display: block; height: 100%; background: var(--ink-2); transform-origin: left; }
+  #tickets tbody tr.current td:first-child { box-shadow: inset 3px 0 0 var(--brand); padding-left: 10px; }
+  #tickets.swap tbody { animation: swap .22s var(--ease); }
+  .share { display: block; height: 3px; background: var(--rule); margin-top: 6px; max-width: 160px; border-radius: 2px; }
+  .share i { display: block; height: 100%; background: var(--brand); border-radius: 2px; transform-origin: left; }
+
+  /* ---------- pager */
+  .pager { display: flex; align-items: center; justify-content: space-between; gap: 12px 20px; flex-wrap: wrap; padding: 16px 0 0; font-size: 14px; color: var(--ink-2); }
+  .pager[hidden] { display: none; }
+  .pages { display: flex; align-items: center; gap: 4px; }
+  .pages button { min-width: 36px; height: 36px; padding: 0 10px; border: 1px solid var(--rule); border-radius: 6px; background: #fff; color: var(--ink); cursor: pointer; transition: background-color .15s, border-color .15s, color .15s; }
+  .pages button:hover:not(:disabled):not([aria-current]) { border-color: var(--brand); color: var(--brand-ink); }
+  .pages button[aria-current="page"] { background: var(--brand); border-color: var(--brand); color: #fff; font-weight: 600; cursor: default; }
+  .pages button:disabled { opacity: .35; cursor: default; }
+  .pages .gap { min-width: 20px; text-align: center; }
+  .pages .pinfo { display: none; padding: 0 10px; color: var(--ink); }
+  .psize { display: flex; align-items: center; gap: 8px; }
   .intro .share i { animation: grow .7s var(--ease) both; }
   @keyframes grow { from { transform: scaleX(0); } }
 
@@ -128,7 +148,7 @@
   .dhead h3 { margin: 0; font-size: 22px; font-weight: 600; line-height: 1.3; }
   .dhead .dtools { grid-row: 1 / span 2; grid-column: 2; display: flex; gap: 4px; }
   .iconbtn { width: 36px; height: 36px; border: 1px solid var(--rule); background: #fff; border-radius: 6px; cursor: pointer; display: grid; place-items: center; font-size: 16px; line-height: 1; }
-  .iconbtn:hover:not(:disabled) { border-color: var(--ink-2); }
+  .iconbtn:hover:not(:disabled) { border-color: var(--brand); color: var(--brand-ink); }
   .iconbtn:disabled { opacity: .35; cursor: default; }
   .dbody { flex: 1; overflow-y: auto; padding: 4px 24px 32px; }
   .dbody.swap { animation: swap .22s var(--ease); }
@@ -146,10 +166,11 @@
   .ptable td + td, .ptable th + th { padding-left: 12px; }
   .timeline { list-style: none; margin: 0; padding: 0; }
   .timeline li { position: relative; padding: 0 0 16px 22px; }
-  .timeline li::before { content: ''; position: absolute; left: 4px; top: 8px; width: 7px; height: 7px; border-radius: 50%; background: var(--bar); }
+  .timeline li::before { content: ''; position: absolute; left: 4px; top: 8px; width: 7px; height: 7px; border-radius: 50%; background: var(--brand-line); }
   .timeline li::after { content: ''; position: absolute; left: 7px; top: 19px; bottom: -2px; width: 1px; background: var(--rule); }
   .timeline li:last-child::after { display: none; }
-  .timeline li:last-child::before { background: var(--ink); }
+  .timeline li:last-child::before { background: var(--brand); box-shadow: 0 0 0 3px rgba(0, 151, 57, .18); }
+  .timeline li:last-child .st { color: var(--brand-ink); }
   .timeline .st { font-weight: 500; }
   .timeline .meta { font-size: 13px; color: var(--ink-2); }
   .muted { color: var(--ink-2); }
@@ -212,6 +233,15 @@
     #tickets .col-parts { grid-column: 1 / -1; margin-top: 6px; }
     #tickets .col-parts:empty { display: none; }
     #tickets .mobile-meta { display: inline; }
+    #tickets tbody tr.current td:first-child { box-shadow: none; padding-left: 0; }
+    #tickets tbody tr.current { box-shadow: inset 3px 0 0 var(--brand); padding-left: 10px; background: var(--tint); }
+
+    .pager { flex-direction: column; align-items: stretch; }
+    .pages { order: -1; justify-content: space-between; }
+    .pages .pnum { display: none; }
+    .pages .pinfo { display: block; }
+    .pages button { min-width: 88px; height: 44px; font-size: 18px; }
+    .prange, .psize { justify-content: center; text-align: center; }
 
     /* รายละเอียด = แผ่นเลื่อนขึ้นจากด้านล่าง */
     .drawer { top: auto; width: 100%; height: 92vh; height: 92dvh; border-radius: 12px 12px 0 0; transform: translateY(100%); box-shadow: 0 -1px 0 var(--rule); }
@@ -292,6 +322,19 @@
       </div>
     </div>
     <div class="tscroll"><table id="tickets" class="clickrows"></table></div>
+    <nav class="pager" id="pager" aria-label="เปลี่ยนหน้ารายการเคส">
+      <span class="prange" id="pRange"></span>
+      <div class="pages" id="pages"></div>
+      <label class="psize">แสดง
+        <select class="sortsel" id="pSize">
+          <option value="10">10</option>
+          <option value="20" selected>20</option>
+          <option value="50">50</option>
+          <option value="100">100</option>
+        </select>
+        ต่อหน้า
+      </label>
+    </nav>
   </section>
 
   <p class="foot" id="foot"></p>
@@ -362,6 +405,7 @@ const OVERDUE_DAYS = 7;
 
   let ROWS = [], TYPES = TYPE_ORDER.slice(), group = 'abbr', sortKey = 'days', sortDir = -1;
   let ageIdx = -1, firstRender = true, listOrder = [], openId = null, lastFocus = null;
+  let page = 1, pageSize = 20;
   const HISTORY = {};
 
   // ---------- มือถือ: พับตัวกรองไว้ · จอใหญ่: เปิดเสมอ
@@ -571,6 +615,10 @@ const OVERDUE_DAYS = 7;
     });
     listOrder = sorted.map((r) => String(r.claim_id));
     $('ticketTitle').textContent = 'รายการเคส ' + fmt(rows.length) + ' รายการ';
+    const pageCount = Math.max(1, Math.ceil(sorted.length / pageSize));
+    page = Math.min(Math.max(1, page), pageCount);
+    const start = (page - 1) * pageSize;
+    const pageRows = sorted.slice(start, start + pageSize);
     let html = '<thead><tr>' + TICKET_COLS.map((c) => {
       const sortable = c[0] !== 'parts';
       return '<th class="' + c[2] + (sortable ? ' sortable' : '') + '"' + (sortable ? ' data-sort="' + c[0] + '"' : '') +
@@ -578,7 +626,7 @@ const OVERDUE_DAYS = 7;
         c[1] + (sortKey === c[0] ? (sortDir < 0 ? ' ↓' : ' ↑') : '') + '</th>';
     }).join('') + '</tr></thead><tbody>';
     if (!sorted.length) html += '<tr><td colspan="' + TICKET_COLS.length + '" class="empty">ไม่พบเคสตามตัวกรองนี้ ลองล้างตัวกรอง</td></tr>';
-    sorted.forEach((r) => {
+    pageRows.forEach((r) => {
       html += '<tr tabindex="0" data-id="' + esc(r.claim_id) + '" class="' + (String(r.claim_id) === openId ? 'current' : '') + '" aria-label="เปิดรายละเอียด ticket ' + esc(r.claim_id) + '">' +
         '<td class="n col-id">' + esc(r.claim_id) + ' <span class="mobile-meta">' + esc(r.type) + ', ' + esc(r.abbr) + '</span></td>' +
         '<td class="col-type">' + esc(r.type) + '</td>' +
@@ -591,6 +639,40 @@ const OVERDUE_DAYS = 7;
     });
     $('tickets').innerHTML = html + '</tbody>';
     $('sortSel').value = sortKey + ':' + sortDir;
+    renderPager(sorted.length, pageCount, start, pageRows.length);
+  }
+
+  // ---------- แบ่งหน้า
+  function pageList(cur, last) {   // 1 … 4 5 6 … 12
+    const set = [1, last, cur - 1, cur, cur + 1].filter((n) => n >= 1 && n <= last);
+    if (cur <= 3) set.push(2, 3, 4);
+    if (cur >= last - 2) set.push(last - 1, last - 2, last - 3);
+    const nums = Array.from(new Set(set.filter((n) => n >= 1 && n <= last))).sort((a, b) => a - b);
+    const out = [];
+    nums.forEach((n, i) => { if (i && n - nums[i - 1] > 1) out.push(0); out.push(n); });
+    return out;
+  }
+
+  function renderPager(total, pageCount, start, shown) {
+    $('pager').hidden = total === 0;
+    $('pRange').textContent = total ? 'แสดง ' + fmt(start + 1) + '–' + fmt(start + shown) + ' จาก ' + fmt(total) + ' เคส' : '';
+    const btn = (p, label, aria, cls) => '<button type="button" data-page="' + p + '" class="' + (cls || '') + '"' +
+      (aria ? ' aria-label="' + aria + '"' : '') + (p === page && !aria ? ' aria-current="page"' : '') +
+      ((p < 1 || p > pageCount) ? ' disabled' : '') + '>' + label + '</button>';
+    $('pages').innerHTML = pageCount <= 1 ? '' :
+      btn(page - 1, '‹', 'หน้าก่อนหน้า', 'pstep') +
+      pageList(page, pageCount).map((n) => n ? btn(n, fmt(n), '', 'pnum') : '<span class="gap pnum" aria-hidden="true">…</span>').join('') +
+      '<span class="pinfo">หน้า ' + fmt(page) + ' / ' + fmt(pageCount) + '</span>' +
+      btn(page + 1, '›', 'หน้าถัดไป', 'pstep');
+  }
+
+  function goPage(p) {
+    page = p;
+    renderTickets(filtered());
+    const t = $('tickets');
+    t.classList.remove('swap'); void t.offsetWidth; t.classList.add('swap');
+    const top = $('ticketBlock').getBoundingClientRect().top;
+    if (top < 0) $('ticketBlock').scrollIntoView({ behavior: reduceMotion.matches ? 'auto' : 'smooth', block: 'start' });
   }
 
   // ---------- รายละเอียดเคส
@@ -636,6 +718,8 @@ const OVERDUE_DAYS = 7;
     body.classList.remove('swap'); void body.offsetWidth; body.classList.add('swap');
     body.scrollTop = 0;
     updateNav();
+    const at = listOrder.indexOf(openId);   // กด ‹ › ข้ามหน้า → พลิกรายการไปหน้านั้นด้วย
+    if (at >= 0 && Math.floor(at / pageSize) + 1 !== page) { page = Math.floor(at / pageSize) + 1; renderTickets(filtered()); }
     Array.from(document.querySelectorAll('#tickets tr.current')).forEach((x) => x.classList.remove('current'));
     const tr = document.querySelector('#tickets tr[data-id="' + CSS.escape(openId) + '"]');
     if (tr) tr.classList.add('current');
@@ -710,21 +794,28 @@ const OVERDUE_DAYS = 7;
   function pickSummaryRow(tr) {
     const sel = $(FILTER_OF_GROUP[group]);
     sel.value = sel.value === tr.dataset.key ? '' : tr.dataset.key;
-    render();
+    refilter();
     if (sel.value) $('ticketBlock').scrollIntoView({ behavior: reduceMotion.matches ? 'auto' : 'smooth', block: 'start' });
   }
 
   // ---------- events
-  ['fType', 'fAbbr', 'fProvince', 'fSales'].forEach((id) => $(id).addEventListener('change', render));
-  ['fDays', 'fText'].forEach((id) => $(id).addEventListener('input', render));
-  $('btnClear').addEventListener('click', () => { FILTER_IDS.forEach((id) => { $(id).value = ''; }); ageIdx = -1; render(); });
+  // ตัวกรองเปลี่ยน = กลับไปหน้า 1 · โหลดข้อมูลใหม่ = อยู่หน้าเดิม
+  function refilter() { page = 1; render(); }
+  ['fType', 'fAbbr', 'fProvince', 'fSales'].forEach((id) => $(id).addEventListener('change', refilter));
+  ['fDays', 'fText'].forEach((id) => $(id).addEventListener('input', refilter));
+  $('btnClear').addEventListener('click', () => { FILTER_IDS.forEach((id) => { $(id).value = ''; }); ageIdx = -1; refilter(); });
   $('btnReload').addEventListener('click', load);
   $('btnCsv').addEventListener('click', downloadCsv);
-  $('strip').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { $('fType').value = b.dataset.type; render(); } });
+  $('strip').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { $('fType').value = b.dataset.type; refilter(); } });
   $('age').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
-    const i = Number(b.dataset.i); ageIdx = ageIdx === i ? -1 : i; render();
+    const i = Number(b.dataset.i); ageIdx = ageIdx === i ? -1 : i; refilter();
   });
+  $('pages').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-page]'); if (!b || b.disabled) return;
+    goPage(Number(b.dataset.page));
+  });
+  $('pSize').addEventListener('change', () => { pageSize = Number($('pSize').value); goPage(1); });
   $('age').addEventListener('pointermove', (e) => {
     const b = e.target.closest('button'), tip = $('tip');
     if (!b) { tip.classList.remove('on'); return; }
@@ -753,12 +844,12 @@ const OVERDUE_DAYS = 7;
     const th = e.target.closest('th[data-sort]');
     if (th) {
       if (sortKey === th.dataset.sort) sortDir = -sortDir; else { sortKey = th.dataset.sort; sortDir = sortKey === 'days' || sortKey === 'claim_id' ? -1 : 1; }
-      renderTickets(filtered()); return;
+      page = 1; renderTickets(filtered()); return;
     }
     const tr = e.target.closest('tbody tr[data-id]'); if (tr) openDetail(tr.dataset.id);
   });
   $('tickets').addEventListener('keydown', onEnter('tbody tr[data-id]', (tr) => openDetail(tr.dataset.id)));
-  $('sortSel').addEventListener('change', () => { const p = $('sortSel').value.split(':'); sortKey = p[0]; sortDir = Number(p[1]); renderTickets(filtered()); });
+  $('sortSel').addEventListener('change', () => { const p = $('sortSel').value.split(':'); sortKey = p[0]; sortDir = Number(p[1]); page = 1; renderTickets(filtered()); });
   $('scrim').addEventListener('click', closeDetail);
   $('dClose').addEventListener('click', closeDetail);
   $('dPrev').addEventListener('click', () => step(-1));
