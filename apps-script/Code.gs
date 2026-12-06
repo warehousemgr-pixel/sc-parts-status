@@ -182,9 +182,10 @@ function partsJsonByClaim_(parts) {
 
 // รับรายการ claim_id จากหน้าเว็บ → string[] ไม่ซ้ำ คงลำดับ; ผิดรูปแบบ/เกินจำนวน = throw
 function parseClaimIds_(input) {
+  if (!Array.isArray(input)) throw new Error('เลข ticket ไม่ถูกต้อง');
   const seen = {};
   const ids = [];
-  (input || []).forEach((x) => {
+  input.forEach((x) => {
     const id = String(x === null || x === undefined ? '' : x).trim();
     if (!/^[0-9]+$/.test(id)) throw new Error('เลข ticket ไม่ถูกต้อง');
     if (!seen[id]) { seen[id] = true; ids.push(id); }
@@ -205,7 +206,7 @@ function buildPickRequest_(claimIds, rows) {
     if (r.wms_pk) { out.linked.push({ ticket_id: String(id), doc_no: r.wms_pk }); return; }
     let lines = [];
     try { lines = JSON.parse(r.parts_json || '[]'); } catch (e) { lines = []; }
-    if (!Array.isArray(lines) || !lines.length) { out.empty.push(String(id)); return; }
+    if (!Array.isArray(lines) || !lines.length || lines.some((l) => !l || typeof l !== 'object')) { out.empty.push(String(id)); return; }
     out.tickets.push({ ticket_id: String(id), lines: lines.map((l) => ({ code: l.code, qty: l.qty })) });
   });
   return out;
@@ -502,7 +503,24 @@ function refreshSnapshotRun_() {
   if (x.info['service.claim_status_history']) toByClaim = toNumbersByClaim_(byIds('service.claim_status_history'));
   else Logger.log('ไม่มีสิทธิ์ service.claim_status_history — ข้ามเลขที่ TO');
 
-  const result = buildSnapshotRows_(claims, parts, customerMap, toByClaim);
+  let linkByClaim = {};
+  let wmsLinks = 'ไม่ได้ตั้ง WMS_TOKEN';
+  if (wmsToken_()) {
+    try {
+      for (let i = 0; i < ids.length; i += 200) {
+        const body = wmsFetch_('GET', '/api/integrations/sc/links?ids=' + ids.slice(i, i + 200).join(','));
+        if (body && !Array.isArray(body) && body.ok === false) throw new Error(body.error || 'WMS ตอบกลับผิดพลาด');
+        Object.assign(linkByClaim, linksByTicket_(body));
+      }
+      wmsLinks = 'ok';
+    } catch (err) {
+      wmsLinks = 'error: ' + String(err && err.message ? err.message : err);
+      linkByClaim = {};
+      Logger.log('ดึงเลขใบหยิบจาก WMS ไม่สำเร็จ (ข้ามไป): ' + wmsLinks);
+    }
+  }
+
+  const result = buildSnapshotRows_(claims, parts, customerMap, toByClaim, linkByClaim);
   writeTable_(SNAPSHOT_SHEET, SNAPSHOT_COLUMNS, result.rows.map((r) => SNAPSHOT_COLUMNS.map((c) => String(r[c]))));
   writeTable_(UNMATCHED_SHEET, ['branch_name', 'dealer_name', 'จำนวนเคส'],
     result.unmatched.map((u) => [u.branch_name, u.dealer_name, String(u.count)]));
@@ -514,6 +532,8 @@ function refreshSnapshotRun_() {
     ['claims_from_api', String(claims.length)],
     ['shown', String(result.rows.length)],
     ['with_to_no', String(result.rows.filter((r) => r.to_no).length)],
+    ['with_wms_pk', String(result.rows.filter((r) => r.wms_pk).length)],
+    ['wms_links', wmsLinks],
     ['unmatched_claims', String(claims.length - result.rows.length)],
   ]);
   Logger.log('ดึงจาก API ' + claims.length + ' เคส · แสดง ' + result.rows.length + ' · ไม่พบในไฟล์ชื่อย่อ ' +
@@ -526,6 +546,113 @@ function installTrigger() {
     .forEach((t) => ScriptApp.deleteTrigger(t));
   ScriptApp.newTrigger('refreshSnapshot').timeBased().everyMinutes(UPDATE_EVERY_MINUTES).create();
   Logger.log('ตั้งแล้ว: refreshSnapshot ทุก ' + UPDATE_EVERY_MINUTES + ' นาที');
+}
+
+// ================================================================ WMS DC
+// สร้างใบหยิบ (pick slip) ในระบบ WMS DC จาก ticket ที่เลือก — เรียกจากหน้าเว็บด้วย google.script.run เท่านั้น (ไม่ผ่าน doGet)
+// ห้าม log pin / token / payload
+
+function wmsToken_() {
+  return PropertiesService.getScriptProperties().getProperty('WMS_TOKEN');
+}
+
+// HTTP code + body → object ผลลัพธ์ (pure)
+function wmsResult_(code, text) {
+  let body = null;
+  try { body = JSON.parse(text); } catch (e) { body = null; }
+  if (code === 401) return { ok: false, error: 'token ของ WMS ไม่ถูกต้อง (ตรวจ WMS_TOKEN)' };
+  if (code === 503) return { ok: false, error: 'WMS ยังไม่ได้เปิดการเชื่อมต่อ SC' };
+  if (body === null || typeof body !== 'object') {
+    return { ok: false, error: 'WMS ตอบกลับผิดรูปแบบ (HTTP ' + code + ') ลองใหม่ หรือแจ้งผู้ดูแล' };
+  }
+  if ((code < 200 || code >= 300) && !Array.isArray(body) && body.ok === undefined) {
+    return { ok: false, error: String(body.error || ('WMS ตอบกลับผิดพลาด (HTTP ' + code + ')')) };
+  }
+  return body;
+}
+
+function wmsFetch_(method, path, body) {
+  const token = wmsToken_();
+  if (!token) throw new Error('ยังไม่ได้ตั้ง Script Property ชื่อ WMS_TOKEN');
+  const options = { method: method, headers: { Authorization: 'Bearer ' + token }, muteHttpExceptions: true };
+  if (body !== undefined) { options.contentType = 'application/json'; options.payload = JSON.stringify(body); }
+  const res = UrlFetchApp.fetch(WMS_BASE_URL + path, options);
+  return wmsResult_(res.getResponseCode(), res.getContentText());
+}
+
+// รายชื่อพนักงานคลังจาก WMS (รับได้ ["ก"], [{name}], {staff:[{name}]}) เรียงตามภาษาไทย
+function listWmsStaff() {
+  const body = wmsFetch_('GET', '/api/integrations/sc/staff');
+  if (body && !Array.isArray(body) && body.ok === false) throw new Error(body.error || 'ดึงรายชื่อพนักงานไม่สำเร็จ');
+  const list = Array.isArray(body) ? body : ((body && body.staff) || []);
+  const names = list
+    .map((x) => String(x && typeof x === 'object' ? x.name : x === null || x === undefined ? '' : x).trim())
+    .filter((x) => x);
+  return names.filter((x, i) => names.indexOf(x) === i).sort((a, b) => a.localeCompare(b, 'th'));
+}
+
+// req = { claim_ids, staff, pin } → { ok:true, id, doc_no, url } | { ok:false, error, ... }
+function createWmsPickSlip(req) {
+  let ids, staff, pin;
+  try {
+    req = req || {};
+    ids = parseClaimIds_(req.claim_ids);
+    staff = String(req.staff === null || req.staff === undefined ? '' : req.staff).trim();
+    if (!staff) throw new Error('กรุณาเลือกชื่อพนักงาน');
+    if (staff.length > 100) throw new Error('ชื่อพนักงานยาวเกินไป');
+    pin = String(req.pin === null || req.pin === undefined ? '' : req.pin);
+    if (!/^\d{4,6}$/.test(pin)) throw new Error('PIN ต้องเป็นตัวเลข 4–6 หลัก');
+  } catch (err) {
+    return { ok: false, error: String(err && err.message ? err.message : err) };
+  }
+
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) return { ok: false, error: 'ระบบกำลังอัปเดตข้อมูล กรุณาลองใหม่อีกครั้งในอีกสักครู่' };
+  try {
+    const sh = SpreadsheetApp.getActive().getSheetByName(SNAPSHOT_SHEET);
+    const values = sh ? sh.getDataRange().getValues() : [];
+    if (values.length < 2) return { ok: false, error: 'ยังไม่มีข้อมูลใน snapshot' };
+    const head = values[0].map((h) => String(h));
+    const rows = values.slice(1).map((v) => {
+      const r = {};
+      head.forEach((h, i) => { r[h] = v[i] === null || v[i] === undefined ? '' : String(v[i]); });
+      return r;
+    });
+    const rowNo = {};   // claim_id → เลขแถวในชีต (1-based)
+    rows.forEach((r, i) => { rowNo[r.claim_id] = i + 2; });
+
+    const pick = buildPickRequest_(ids, rows);
+    if (pick.missing.length || pick.empty.length || pick.linked.length) {
+      return { ok: false, error: 'มี Ticket ที่สร้างใบไม่ได้ กรุณาตรวจรายการ',
+        missing: pick.missing, empty: pick.empty, duplicates: pick.linked };
+    }
+
+    const res = wmsFetch_('POST', '/api/integrations/sc/pick-slips', { staff: staff, pin: pin, tickets: pick.tickets });
+    if (!res || res.ok !== true || res.id === undefined || !res.doc_no) {
+      const out = (res && typeof res === 'object') ? res : {};
+      out.ok = false;
+      out.error = String(out.error || 'WMS สร้างใบหยิบไม่สำเร็จ');
+      return out;
+    }
+
+    const cPk = head.indexOf('wms_pk') + 1;
+    const cSlip = head.indexOf('wms_slip_id') + 1;
+    try {
+      pick.tickets.forEach((t) => {
+        const r = rowNo[t.ticket_id];
+        if (!r) return;
+        if (cPk) sh.getRange(r, cPk).setValue(String(res.doc_no));
+        if (cSlip) sh.getRange(r, cSlip).setValue(String(res.id));
+      });
+    } catch (e) {
+      Logger.log('สร้างใบแล้วแต่เขียนเลขลงชีตไม่สำเร็จ (จะอัปเดตรอบ refresh ถัดไป): ' + String(e && e.message ? e.message : e));
+    }
+    return { ok: true, id: res.id, doc_no: res.doc_no, url: WMS_BASE_URL + '/picks/' + res.id };
+  } catch (err) {
+    return { ok: false, error: String(err && err.message ? err.message : err) };
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 // ================================================================ web app
@@ -561,7 +688,9 @@ function sharedClientCode_() {
   return [summarize_.toString(), ageBuckets_.toString(), maskContact_.toString(),
     'const AGE_BUCKETS = ' + JSON.stringify(AGE_BUCKETS.map((b) => [b[0], b[1], b[2] === Infinity ? 1e9 : b[2]])) + ';',
     'const TYPE_ORDER = ' + JSON.stringify(TYPE_ORDER) + ';',
-    'const OVERDUE_DAYS = ' + OVERDUE_DAYS + ';'].join('\n');
+    'const OVERDUE_DAYS = ' + OVERDUE_DAYS + ';',
+    pickSummary_.toString(),
+    'const WMS_BASE_URL = ' + JSON.stringify(WMS_BASE_URL) + ';'].join('\n');
 }
 
 // ประวัติสถานะของ ticket เดียว (เรียกตอนเปิดรายละเอียด) — ไม่ส่งช่อง comment เพราะอาจมีข้อมูลลูกค้า

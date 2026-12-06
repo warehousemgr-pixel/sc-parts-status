@@ -7,7 +7,7 @@ const assert = require('assert');
 const src = fs.readFileSync(path.join(__dirname, '..', 'apps-script', 'Code.gs'), 'utf8');
 const ctx = {};
 vm.createContext(ctx);
-vm.runInContext(src + '\n;this.api = { normName_, typeOf_, buildCustomerMap_, partsByClaim_, buildSnapshotRows_, daysSince_, summarize_, TYPE_ORDER, sharedClientCode_, ageBuckets_, AGE_BUCKETS, historyRows_, maskContact_, docShapes_, toNumbersByClaim_, partsJsonByClaim_, parseClaimIds_, buildPickRequest_, pickSummary_, linksByTicket_ };', ctx);
+vm.runInContext(src + '\n;this.api = { normName_, typeOf_, buildCustomerMap_, partsByClaim_, buildSnapshotRows_, daysSince_, summarize_, TYPE_ORDER, sharedClientCode_, ageBuckets_, AGE_BUCKETS, historyRows_, maskContact_, docShapes_, toNumbersByClaim_, partsJsonByClaim_, parseClaimIds_, buildPickRequest_, pickSummary_, linksByTicket_, wmsResult_ };', ctx);
 const A = ctx.api;
 let n = 0;
 const t = (name, fn) => { fn(); n++; console.log('ok -', name); };
@@ -274,6 +274,90 @@ t('linksByTicket_ รับ array หรือ {links} และข้ามใ�
   const l = [{ ticket_id: '1', slip_id: 5, doc_no: 'PK-1', status: 'open' }, { ticket_id: '2', slip_id: 6, doc_no: 'PK-2', status: 'cancelled' }];
   assert.deepStrictEqual(JSON.parse(JSON.stringify(A.linksByTicket_(l))), { 1: { doc_no: 'PK-1', slip_id: 5 } });
   assert.deepStrictEqual(Object.keys(A.linksByTicket_({ links: l })), ['1']);
+});
+
+function wmsCtx(opts) {
+  opts = opts || {};
+  const head = ['claim_id', 'parts_json', 'wms_pk', 'wms_slip_id'];
+  const rows = opts.rows || [];
+  const values = [head].concat(rows.map((r) => head.map((h) => (r[h] === undefined ? '' : r[h]))));
+  const c = { fetched: [], written: [], logs: [], released: 0 };
+  c.PropertiesService = { getScriptProperties: () => ({ getProperty: (k) => (k === 'WMS_TOKEN' ? (opts.token === undefined ? 'test-token' : opts.token) : null) }) };
+  c.LockService = { getScriptLock: () => ({ tryLock: () => opts.lock !== false, releaseLock: () => { c.released++; } }) };
+  c.UrlFetchApp = { fetch: (url, options) => {
+    c.fetched.push({ url, options });
+    const res = opts.res || { code: 200, text: '{}' };
+    return { getResponseCode: () => res.code, getContentText: () => res.text };
+  } };
+  c.SpreadsheetApp = { getActive: () => ({ getSheetByName: () => ({
+    getDataRange: () => ({ getValues: () => values }),
+    getLastRow: () => values.length,
+    getRange: (r, col) => ({ setValue: (v) => c.written.push({ row: r, col, value: v }) }),
+  }) }) };
+  c.Logger = { log: (m) => c.logs.push(String(m)) };
+  vm.createContext(c);
+  vm.runInContext(src, c);
+  return c;
+}
+
+t('parseClaimIds_: ไม่ใช่ array → ข้อความไทย', () => {
+  assert.throws(() => A.parseClaimIds_('11'), /เลข ticket ไม่ถูกต้อง/);
+  assert.throws(() => A.parseClaimIds_({ length: 1 }), /เลข ticket ไม่ถูกต้อง/);
+});
+t('buildPickRequest_: บรรทัดอะไหล่ที่ไม่ใช่ object → empty ไม่ crash', () => {
+  const r = A.buildPickRequest_(['1'], [{ claim_id: '1', parts_json: '[null]', wms_pk: '' }]);
+  assert.deepStrictEqual(Array.from(r.empty), ['1']);
+  assert.strictEqual(r.tickets.length, 0);
+});
+t('wmsResult_: JSON / 401 / ไม่ใช่ JSON', () => {
+  assert.strictEqual(A.wmsResult_(200, '{"ok":true,"id":3,"doc_no":"PK-1"}').doc_no, 'PK-1');
+  assert.match(A.wmsResult_(401, '{"error":"x"}').error, /WMS_TOKEN/);
+  assert.match(A.wmsResult_(500, '<html>').error, /ผิดรูปแบบ \(HTTP 500\)/);
+  assert.strictEqual(A.wmsResult_(409, '{"ok":false,"error":"ซ้ำ","duplicates":[{"ticket_id":"1","doc_no":"PK-9"}]}').duplicates[0].doc_no, 'PK-9');
+});
+t('create: สำเร็จ ส่งอะไหล่จากชีต เขียนเลข PK และไม่ log PIN', () => {
+  const c = wmsCtx({ rows: [{ claim_id: '11', parts_json: '[{"code":"A1","name":"x","qty":2}]', wms_pk: '', wms_slip_id: '' }],
+    res: { code: 200, text: '{"ok":true,"id":42,"doc_no":"PK-2612-0042"}' } });
+  const r = c.createWmsPickSlip({ claim_ids: ['11'], staff: 'สมชาย', pin: '1234' });
+  assert.strictEqual(r.ok, true); assert.strictEqual(r.url, 'https://wms-dc.vercel.app/picks/42');
+  const sent = JSON.parse(c.fetched[0].options.payload);
+  assert.deepStrictEqual(sent, { staff: 'สมชาย', pin: '1234', tickets: [{ ticket_id: '11', lines: [{ code: 'A1', qty: 2 }] }] });
+  assert.strictEqual(c.fetched[0].options.headers.Authorization, 'Bearer test-token');
+  assert.ok(c.written.some((w) => w.value === 'PK-2612-0042') && c.written.some((w) => w.value === '42'));
+  assert.ok(!c.logs.join('\n').includes('1234')); assert.strictEqual(c.released, 1);
+});
+t('create: ตรวจ input ก่อนเรียก WMS', () => {
+  const c = wmsCtx({ rows: [] });
+  assert.match(c.createWmsPickSlip({ claim_ids: ['11'], staff: 'ก', pin: '12' }).error, /PIN/);
+  assert.match(c.createWmsPickSlip({ claim_ids: ['x'], staff: 'ก', pin: '1234' }).error, /ไม่ถูกต้อง/);
+  assert.match(c.createWmsPickSlip({ claim_ids: ['11'], staff: '', pin: '1234' }).error, /ชื่อ/);
+  assert.strictEqual(c.fetched.length, 0);
+});
+t('create: ticket ไม่อยู่ใน snapshot / มีใบแล้ว → ไม่ POST', () => {
+  const c = wmsCtx({ rows: [{ claim_id: '11', parts_json: '[{"code":"A1","qty":1}]', wms_pk: 'PK-1', wms_slip_id: '1' }] });
+  const r = c.createWmsPickSlip({ claim_ids: ['11', '99'], staff: 'ก', pin: '1234' });
+  assert.strictEqual(r.ok, false); assert.deepStrictEqual(Array.from(r.missing), ['99']);
+  assert.strictEqual(r.duplicates[0].doc_no, 'PK-1'); assert.strictEqual(c.fetched.length, 0);
+});
+t('create: ล็อกไม่ได้ → แจ้งลองใหม่ ไม่ POST', () => {
+  const c = wmsCtx({ lock: false, rows: [{ claim_id: '11', parts_json: '[{"code":"A1","qty":1}]', wms_pk: '' }] });
+  assert.match(c.createWmsPickSlip({ claim_ids: ['11'], staff: 'ก', pin: '1234' }).error, /กำลังอัปเดต/);
+  assert.strictEqual(c.fetched.length, 0); assert.strictEqual(c.released, 0);
+});
+t('create: WMS ปฏิเสธรหัสไม่พบ → ส่ง unknown กลับ ไม่เขียนชีต', () => {
+  const c = wmsCtx({ rows: [{ claim_id: '11', parts_json: '[{"code":"ZZ","qty":1}]', wms_pk: '' }],
+    res: { code: 422, text: '{"ok":false,"error":"รหัสไม่พบ","unknown":[{"ticket_id":"11","code":"ZZ"}]}' } });
+  const r = c.createWmsPickSlip({ claim_ids: ['11'], staff: 'ก', pin: '1234' });
+  assert.strictEqual(r.unknown[0].code, 'ZZ'); assert.strictEqual(c.written.length, 0);
+});
+t('listWmsStaff รับได้ 3 รูปแบบ', () => {
+  ['["ข","ก"]', '[{"name":"ข"},{"name":"ก"}]', '{"staff":[{"name":"ข"},{"name":"ก"}]}'].forEach((text) => {
+    assert.deepStrictEqual(Array.from(wmsCtx({ res: { code: 200, text } }).listWmsStaff()), ['ก', 'ข']);
+  });
+});
+t('ไม่มี WMS_TOKEN → แจ้งชัด', () => {
+  assert.match(wmsCtx({ token: null, rows: [{ claim_id: '11', parts_json: '[{"code":"A1","qty":1}]', wms_pk: '' }] })
+    .createWmsPickSlip({ claim_ids: ['11'], staff: 'ก', pin: '1234' }).error, /WMS_TOKEN/);
 });
 
 console.log(`\nผ่านทั้งหมด ${n} ข้อ`);
