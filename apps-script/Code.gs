@@ -207,19 +207,20 @@ function buildPickRequest_(claimIds, rows) {
     let lines = [];
     try { lines = JSON.parse(r.parts_json || '[]'); } catch (e) { lines = []; }
     if (!Array.isArray(lines) || !lines.length || lines.some((l) => !l || typeof l !== 'object')) { out.empty.push(String(id)); return; }
+    // รหัสขึ้นต้นด้วย X/x = ค่าใช้จ่าย (เช่น ค่าซ่อม) ไม่ใช่อะไหล่ → ตัดบรรทัดนั้นออก เบิกรหัสอื่นตามปกติ
+    // ถ้าเหลือแต่รหัส X → blocked (ไม่มีอะไหล่ให้เบิก) ไม่สร้างใบทั้งใบ
+    const xLines = lines.filter((l) => /^x/i.test(String(l.code === null || l.code === undefined ? '' : l.code).trim()));
+    lines = lines.filter((l) => xLines.indexOf(l) < 0);
+    if (!lines.length) {
+      xLines.forEach((l) => out.blocked.push({ ticket_id: String(id), code: l.code }));
+      return;
+    }
     // qty ต้องเป็นจำนวนเต็ม 1–100000 (WMS ปฏิเสธทั้งคำขอ) — ไม่ปัด/ไม่ทิ้งเงียบๆ
     let bad = false;
     lines.forEach((l) => {
       if (!(typeof l.qty === 'number' && Number.isInteger(l.qty) && l.qty >= 1 && l.qty <= 100000)) {
         bad = true;
         out.invalid_qty.push({ ticket_id: String(id), code: l.code, qty: l.qty });
-      }
-    });
-    // รหัสขึ้นต้นด้วย X/x ห้ามเบิกผ่านระบบนี้ — ไม่สร้างใบทั้งใบ แจ้งว่าติดรหัสไหน
-    lines.forEach((l) => {
-      if (/^x/i.test(String(l.code === null || l.code === undefined ? '' : l.code).trim())) {
-        bad = true;
-        out.blocked.push({ ticket_id: String(id), code: l.code });
       }
     });
     if (bad) return;

@@ -886,7 +886,8 @@
       const r = ROWS.find((x) => String(x.claim_id) === id);
       let lines = [];
       try { lines = JSON.parse((r && r.parts_json) || '[]'); } catch (e) { lines = []; }
-      return { ticket_id: id, lines: Array.isArray(lines) ? lines : [] };
+      // รหัสขึ้นต้น X = ค่าใช้จ่าย ไม่นับในสรุป (server ตัดออกเหมือนกัน)
+      return { ticket_id: id, lines: Array.isArray(lines) ? lines.filter((l) => !(l && /^x/i.test(String(l.code == null ? '' : l.code).trim()))) : [] };
     });
   }
 
@@ -953,7 +954,7 @@
     (res.missing || []).forEach((id) => rows.push([id, '-', 'ไม่อยู่ในรายการแล้ว']));
     (res.empty || []).forEach((id) => rows.push([id, '-', 'ไม่มีอะไหล่']));
     (res.invalid_qty || []).forEach((q) => rows.push([q.ticket_id, q.code, 'จำนวนไม่ถูกต้อง (' + q.qty + ')']));
-    (res.blocked || []).forEach((b) => rows.push([b.ticket_id, b.code, 'รหัส X ห้ามเบิก']));
+    (res.blocked || []).forEach((b) => rows.push([b.ticket_id, b.code, 'มีแต่รหัส X (ค่าใช้จ่าย) ไม่มีอะไหล่ให้เบิก']));
     if (!rows.length) return '';
     return '<table class="wprob"><thead><tr><th>Ticket</th><th>รหัส/ใบเดิม</th><th>ปัญหา</th></tr></thead><tbody>' +
       rows.map((x) => '<tr><td>' + esc(x[0]) + '</td><td>' + esc(x[1]) + '</td><td>' + esc(x[2]) + '</td></tr>').join('') + '</tbody></table>';

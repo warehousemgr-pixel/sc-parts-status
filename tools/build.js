@@ -29,7 +29,8 @@ abbrs.forEach(([abbr, count]) => {
     const days = rnd(30);
     const p = rnd(6);
     const partLines = [partsPool[rnd(5)] + ' ×1'].concat(rnd(2) ? [partsPool[rnd(5)] + ' ×2'] : []);
-    if (rows.length % 7 === 3) partLines.push('X-990 ชิ้นส่วนห้ามเบิก ×1');   // ตัวอย่างรหัส X (ห้ามเบิก)
+    if (rows.length % 7 === 3) partLines.push('XR300 ค่าซ่อม ×1');   // ตัวอย่างรหัส X (ค่าใช้จ่าย ตัดออกตอนเบิก)
+    if (rows.length === 22) partLines.splice(0, partLines.length, 'XR300 ค่าซ่อม ×1');   // Ticket ที่มีแต่รหัส X
     const partsJson = partLines.map((line) => {
       const i = line.lastIndexOf(' ×'), head = line.slice(0, i), sp = head.indexOf(' ');
       return { code: head.slice(0, sp), name: head.slice(sp + 1), qty: Number(line.slice(i + 2)) };
@@ -71,7 +72,7 @@ const mockHistory = `window.__MOCK_HISTORY__ = function (id) {
   ] };
 };`;
 
-// WMS สมมติ (หน้าเว็บเรียก listWmsStaff / createWmsPickSlip): PIN 0000 = ผิด · รหัสขึ้นต้น X = ห้ามเบิก · ticket ที่มีรหัส LMP-H = รหัสไม่พบ · อื่นๆ สำเร็จ
+// WMS สมมติ (หน้าเว็บเรียก listWmsStaff / createWmsPickSlip): PIN 0000 = ผิด · รหัสขึ้นต้น X = ค่าใช้จ่าย ตัดออก (มีแต่ X = blocked) · ticket ที่มีรหัส LMP-H = รหัสไม่พบ · อื่นๆ สำเร็จ
 const mockWms = `window.__MOCK_WMS__ = {
   staff: function () { return ['สมชาย คลังตัวอย่าง', 'สมหญิง คลังตัวอย่าง', 'ทดสอบ ระบบตัวอย่าง']; },
   create: function (req) {
@@ -81,10 +82,10 @@ const mockWms = `window.__MOCK_WMS__ = {
       const r = window.__MOCK_DATA__.rows.find(function (x) { return String(x.claim_id) === String(id); });
       let lines = [];
       try { lines = JSON.parse((r && r.parts_json) || '[]'); } catch (e) { lines = []; }
-      lines.forEach(function (l) {
-        if (/^x/i.test(String(l.code).trim())) blocked.push({ ticket_id: String(id), code: l.code });
-        else if (String(l.code).toUpperCase() === 'LMP-H') unknown.push({ ticket_id: String(id), code: l.code });
-      });
+      const isX = function (l) { return /^x/i.test(String(l.code).trim()); };
+      const rest = lines.filter(function (l) { return !isX(l); });
+      if (lines.length && !rest.length) lines.forEach(function (l) { blocked.push({ ticket_id: String(id), code: l.code }); });
+      rest.forEach(function (l) { if (String(l.code).toUpperCase() === 'LMP-H') unknown.push({ ticket_id: String(id), code: l.code }); });
     });
     if (blocked.length) return { ok: false, error: 'มี Ticket ที่สร้างใบไม่ได้ กรุณาตรวจรายการ', blocked: blocked };
     if (unknown.length) return { ok: false, error: 'WMS ไม่รู้จักรหัสอะไหล่บางรายการ', unknown: unknown };

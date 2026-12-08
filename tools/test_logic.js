@@ -501,16 +501,17 @@ t('doGet ?action=listWmsStaff → รายชื่อ', () => {
   assert.deepStrictEqual(JSON.parse(c.doGet({ parameter: { action: 'listWmsStaff' } }).text), ['ก', 'ข']);
 });
 
-t('buildPickRequest_: รหัสขึ้นต้น X/x ห้ามเบิก · X กลางรหัสเบิกได้', () => {
+t('buildPickRequest_: ตัดบรรทัดรหัส X/x ออก เบิกรหัสอื่นได้ · มีแต่ X → blocked', () => {
   const rows = [
-    { claim_id: '1', parts_json: '[{"code":"X-990","qty":1},{"code":"A","qty":1}]', wms_pk: '' },
-    { claim_id: '2', parts_json: '[{"code":"x12","qty":1}]', wms_pk: '' },
-    { claim_id: '3', parts_json: '[{"code":"  X7","qty":2}]', wms_pk: '' },
-    { claim_id: '4', parts_json: '[{"code":"AX-1","qty":1},{"code":"BOX","qty":1}]', wms_pk: '' }];
+    { claim_id: '1', parts_json: '[{"code":"CME10002","qty":1},{"code":"XR300","qty":1},{"code":"93031649028","qty":3}]', wms_pk: '' },
+    { claim_id: '2', parts_json: '[{"code":"x12","qty":1},{"code":"  X7","qty":2}]', wms_pk: '' },
+    { claim_id: '3', parts_json: '[{"code":"AX-1","qty":1},{"code":"BOX","qty":1}]', wms_pk: '' },
+    { claim_id: '4', parts_json: '[{"code":"A","qty":1},{"code":"XR300","qty":0.5}]', wms_pk: '' }];
   const r = A.buildPickRequest_(['1', '2', '3', '4'], rows);
-  assert.deepStrictEqual(JSON.parse(JSON.stringify(r.blocked)), [
-    { ticket_id: '1', code: 'X-990' }, { ticket_id: '2', code: 'x12' }, { ticket_id: '3', code: '  X7' }]);
-  assert.deepStrictEqual(Array.from(r.tickets.map((x) => x.ticket_id)), ['4']);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(r.tickets.map((x) => [x.ticket_id, x.lines.map((l) => l.code)]))),
+    [['1', ['CME10002', '93031649028']], ['3', ['AX-1', 'BOX']], ['4', ['A']]]);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(r.blocked)), [{ ticket_id: '2', code: 'x12' }, { ticket_id: '2', code: '  X7' }]);
+  assert.strictEqual(r.invalid_qty.length, 0);
 });
 t('buildPickRequest_: ส่ง to_no ต่อ Ticket (trim · ตัด 200 · ว่าง = ไม่ใส่)', () => {
   const rows = [
@@ -525,12 +526,19 @@ t('buildPickRequest_: ส่ง to_no ต่อ Ticket (trim · ตัด 200 ·
   assert.ok(!('to_no' in t5[2])); assert.ok(!('to_no' in t5[4]));
   assert.strictEqual(t5[3].to_no.length, 200);
 });
-t('create: มีรหัส X → ไม่ POST คืน blocked', () => {
+t('create: มีแต่รหัส X → ไม่ POST คืน blocked', () => {
   const c = wmsCtx({ rows: [{ claim_id: '11', parts_json: '[{"code":"X-1","qty":1}]', wms_pk: '' }] });
   const r = c.createWmsPickSlip({ claim_ids: ['11'], staff: 'ก', pin: '1234' });
   assert.strictEqual(r.ok, false);
   assert.strictEqual(r.blocked[0].code, 'X-1');
   assert.strictEqual(c.fetched.length, 0);
+});
+t('create: รหัส X ปนรหัสอื่น → POST เฉพาะรหัสอื่น', () => {
+  const c = wmsCtx({ rows: [{ claim_id: '11', parts_json: '[{"code":"A1","qty":2},{"code":"XR300","qty":1}]', wms_pk: '', wms_slip_id: '' }],
+    res: { code: 200, text: '{"ok":true,"id":9,"doc_no":"PK-9"}' } });
+  const r = c.createWmsPickSlip({ claim_ids: ['11'], staff: 'ก', pin: '1234' });
+  assert.strictEqual(r.ok, true);
+  assert.deepStrictEqual(JSON.parse(c.fetched[0].options.payload).tickets[0].lines, [{ code: 'A1', qty: 2 }]);
 });
 
 console.log(`\nผ่านทั้งหมด ${n} ข้อ`);
