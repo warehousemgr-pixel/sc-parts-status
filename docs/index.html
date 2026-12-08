@@ -355,6 +355,8 @@
           </select>
         </label>
         <button class="btn primary" id="btnWms" hidden disabled>สร้างใบเบิก WMS (0)</button>
+        <button class="btn" id="btnSync" hidden title="ยกเลิกใบใน WMS แล้วกดปุ่มนี้ Ticket จะกลับมาเลือกได้ทันที">อัปเดตเลขใบจาก WMS</button>
+        <span class="muted" id="syncMsg" aria-live="polite"></span>
         <button class="linkbtn" id="btnCsv">ดาวน์โหลด CSV</button>
       </div>
     </div>
@@ -533,6 +535,7 @@ const WMS_BASE_URL = "https://wms-dc.vercel.app";
       if (DEMO) {
         if (name === 'listWmsStaff') return setTimeout(() => resolve(window.__MOCK_WMS__.staff()), 250);
         if (name === 'createWmsPickSlip') return setTimeout(() => resolve(window.__MOCK_WMS__.create(arg)), 600);
+        if (name === 'syncWmsLinks') return setTimeout(() => resolve({ ok: true, released: 0, added: 0 }), 400);
         const res = name === 'getData' ? window.__MOCK_DATA__ : window.__MOCK_HISTORY__(arg);
         return setTimeout(() => resolve(res), name === 'getData' ? 150 : 350);
       }
@@ -744,6 +747,7 @@ const WMS_BASE_URL = "https://wms-dc.vercel.app";
   // ---------- เลือก ticket เพื่อสร้างใบเบิก
   function updatePickUI() {
     $('btnWms').hidden = !CAN_CREATE;
+    $('btnSync').hidden = !CAN_CREATE;
     $('btnWms').textContent = 'สร้างใบเบิก WMS (' + SELECTED.size + ')';
     $('btnWms').disabled = SELECTED.size === 0;
     const all = $('tickets').querySelector('input[data-pickall]');
@@ -926,6 +930,19 @@ const WMS_BASE_URL = "https://wms-dc.vercel.app";
     if (sel.value) $('ticketBlock').scrollIntoView({ behavior: reduceMotion.matches ? 'auto' : 'smooth', block: 'start' });
   }
 
+  // ---------- ปุ่มอัปเดตเลขใบจาก WMS (ยกเลิกใบใน WMS แล้ว Ticket กลับมาเลือกได้ทันที)
+  function syncWms() {
+    const b = $('btnSync'), m = $('syncMsg');
+    if (b.disabled) return;
+    b.disabled = true; m.textContent = 'กำลังตรวจกับ WMS';
+    const done = (text) => { b.disabled = false; m.textContent = text; setTimeout(() => { if (m.textContent === text) m.textContent = ''; }, 8000); };
+    api('syncWmsLinks').then((res) => {
+      if (!res || !res.ok) return done((res && res.error) || 'อัปเดตไม่สำเร็จ');
+      done(res.released ? 'ปลดแล้ว ' + res.released + ' Ticket เลือกใหม่ได้' : 'เลขใบตรงกับ WMS แล้ว');
+      if (res.released || res.added) load();
+    }, (err) => done('อัปเดตไม่สำเร็จ: ' + (err && err.message ? err.message : err)));
+  }
+
   // ---------- กล่องสร้างใบเบิก WMS
   let wmsOpen = false, wmsBusy = false, wmsDone = false, wmsStaff = null, wmsStaffLoading = false;
 
@@ -1052,6 +1069,7 @@ const WMS_BASE_URL = "https://wms-dc.vercel.app";
   $('btnReload').addEventListener('click', load);
   $('btnCsv').addEventListener('click', downloadCsv);
   $('btnWms').addEventListener('click', openWms);
+  $('btnSync').addEventListener('click', syncWms);
   $('wCancel').addEventListener('click', closeWms);
   $('wGo').addEventListener('click', submitWms);
   $('wPin').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submitWms(); } });

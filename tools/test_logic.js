@@ -296,6 +296,8 @@ function wmsCtx(opts) {
   }) }) };
   c.Logger = { log: (m) => c.logs.push(String(m)) };
   c.ContentService = { MimeType: { JSON: 'json' }, createTextOutput: (t) => ({ text: t, setMimeType() { return this; } }) };
+  c.cache = Object.assign({}, opts.cache || {});
+  c.CacheService = { getScriptCache: () => ({ get: (k) => (k in c.cache ? c.cache[k] : null), put: (k, v) => { c.cache[k] = v; }, remove: (k) => { delete c.cache[k]; } }) };
   vm.createContext(c);
   vm.runInContext(src, c);
   return c;
@@ -539,6 +541,42 @@ t('create: รหัส X ปนรหัสอื่น → POST เฉพา�
   const r = c.createWmsPickSlip({ claim_ids: ['11'], staff: 'ก', pin: '1234' });
   assert.strictEqual(r.ok, true);
   assert.deepStrictEqual(JSON.parse(c.fetched[0].options.payload).tickets[0].lines, [{ code: 'A1', qty: 2 }]);
+});
+
+t('syncWmsLinks: ใบที่ยกเลิกใน WMS → ล้างเลข PK · ใบที่ยังใช้งานคงไว้', () => {
+  const c = wmsCtx({ rows: [
+    { claim_id: '11', parts_json: '[]', wms_pk: 'PK-1', wms_slip_id: '1' },
+    { claim_id: '12', parts_json: '[]', wms_pk: 'PK-2', wms_slip_id: '2' },
+    { claim_id: '13', parts_json: '[]', wms_pk: '', wms_slip_id: '' }],
+  res: { code: 200, text: '{"ok":true,"links":[{"ticket_id":"12","slip_id":2,"doc_no":"PK-2","status":"open"}]}' } });
+  const r = c.syncWmsLinks();
+  assert.strictEqual(r.ok, true); assert.strictEqual(r.released, 1); assert.strictEqual(r.added, 0);
+  assert.match(c.fetched[0].url, /links\?ids=11,12,13$/);
+  assert.deepStrictEqual(c.written.map((w) => [w.row, w.col, w.value]), [[2, 3, ''], [2, 4, '']]);
+  assert.strictEqual(c.released, 1);
+});
+t('syncWmsLinks: ใบที่สร้างจากที่อื่น → เติมเลข PK', () => {
+  const c = wmsCtx({ rows: [{ claim_id: '13', parts_json: '[]', wms_pk: '', wms_slip_id: '' }],
+    res: { code: 200, text: '[{"ticket_id":"13","slip_id":7,"doc_no":"PK-7","status":"picking"}]' } });
+  const r = c.syncWmsLinks();
+  assert.strictEqual(r.added, 1);
+  assert.deepStrictEqual(c.written.map((w) => w.value), ['PK-7', '7']);
+});
+t('syncWmsLinks: กดซ้ำใน 30 วิ / ไม่มี token / WMS ล่ม → ไม่ล้างเลข PK', () => {
+  const rows = [{ claim_id: '11', parts_json: '[]', wms_pk: 'PK-1', wms_slip_id: '1' }];
+  const c1 = wmsCtx({ rows, cache: { wms_sync_at: '1' } });
+  assert.match(c1.syncWmsLinks().error, /เพิ่งอัปเดต/); assert.strictEqual(c1.fetched.length, 0);
+  const c2 = wmsCtx({ rows, token: null });
+  assert.match(c2.syncWmsLinks().error, /WMS_TOKEN/);
+  const c3 = wmsCtx({ rows, res: { code: 500, text: '<html>' } });
+  const r3 = c3.syncWmsLinks();
+  assert.strictEqual(r3.ok, false); assert.strictEqual(c3.written.length, 0); assert.strictEqual(c3.released, 1);
+  const c4 = wmsCtx({ rows, lock: false });
+  assert.match(c4.syncWmsLinks().error, /ลองใหม่/); assert.strictEqual(c4.fetched.length, 0);
+});
+t('doGet ?action=syncWmsLinks → JSON', () => {
+  const c = wmsCtx({ rows: [], res: { code: 200, text: '[]' } });
+  assert.strictEqual(JSON.parse(c.doGet({ parameter: { action: 'syncWmsLinks' } }).text).ok, true);
 });
 
 console.log(`\nผ่านทั้งหมด ${n} ข้อ`);

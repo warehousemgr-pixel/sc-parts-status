@@ -529,12 +529,7 @@ function refreshSnapshotRun_() {
     linkByClaim = existingLinks_();   // ไม่ได้ตั้ง token = คงเลขใบเดิมในชีตไว้ ไม่ให้หาย
   } else {
     try {
-      for (let i = 0; i < ids.length; i += 200) {
-        const body = wmsFetch_('GET', '/api/integrations/sc/links?ids=' + ids.slice(i, i + 200).join(','));
-        if (body && !Array.isArray(body) && body.ok === false) throw new Error(body.error || 'WMS ตอบกลับผิดพลาด');
-        if (!Array.isArray(body) && !(body && Array.isArray(body.links))) throw new Error('WMS ตอบกลับผิดรูปแบบ');
-        Object.assign(linkByClaim, linksByTicket_(body));
-      }
+      linkByClaim = fetchWmsLinks_(ids);
       wmsLinks = 'ok';
     } catch (err) {
       wmsLinks = 'error: ' + String(err && err.message ? err.message : err);
@@ -576,6 +571,56 @@ function installTrigger() {
 // ห้าม log pin / token / payload
 
 // เลขใบหยิบที่มีอยู่ในชีต snapshot ตอนนี้ → { claim_id: { doc_no, slip_id } } (หาคอลัมน์จากหัวตาราง)
+// ถาม WMS ว่า ticket เหล่านี้มีใบที่ยังใช้งานอยู่ไหม (ทีละ 200) → { claim_id: {doc_no, slip_id} } · ผิดพลาด = throw
+function fetchWmsLinks_(ids) {
+  const by = {};
+  for (let i = 0; i < ids.length; i += 200) {
+    const body = wmsFetch_('GET', '/api/integrations/sc/links?ids=' + ids.slice(i, i + 200).join(','));
+    if (body && !Array.isArray(body) && body.ok === false) throw new Error(body.error || 'WMS ตอบกลับผิดพลาด');
+    if (!Array.isArray(body) && !(body && Array.isArray(body.links))) throw new Error('WMS ตอบกลับผิดรูปแบบ');
+    Object.assign(by, linksByTicket_(body));
+  }
+  return by;
+}
+
+// ปุ่ม "อัปเดตเลขใบจาก WMS": ยกเลิกใบใน WMS แล้วกดปุ่มนี้ Ticket กลับมาติ๊กได้ทันที ไม่ต้องรอ refresh 15 นาที
+// เขียนเฉพาะ wms_pk / wms_slip_id ตามที่ WMS ตอบ (WMS คือความจริง คนกดจึงปลดใบที่ยังใช้งานอยู่ไม่ได้)
+// เปิดให้ทุกคนกดได้ จึงจำกัด 1 ครั้งต่อ 30 วินาที · ไม่ throw คืน {ok, released, added} หรือ {ok:false, error}
+function syncWmsLinks() {
+  const cache = CacheService.getScriptCache();
+  if (cache.get('wms_sync_at')) return { ok: false, error: 'เพิ่งอัปเดตไปเมื่อสักครู่ ลองใหม่ในอีก 30 วินาที' };
+  if (!wmsToken_()) return { ok: false, error: 'ยังไม่ได้ตั้ง Script Property ชื่อ WMS_TOKEN' };
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) return { ok: false, error: 'ระบบกำลังอัปเดตข้อมูล กรุณาลองใหม่อีกครั้งในอีกสักครู่' };
+  try {
+    cache.put('wms_sync_at', '1', 30);
+    const sh = SpreadsheetApp.getActive().getSheetByName(SNAPSHOT_SHEET);
+    const values = sh && sh.getLastRow() >= 2 ? sh.getDataRange().getValues() : [];
+    if (values.length < 2) return { ok: true, released: 0, added: 0 };
+    const head = values[0].map((h) => String(h));
+    const iId = head.indexOf('claim_id'), iPk = head.indexOf('wms_pk'), iSlip = head.indexOf('wms_slip_id');
+    if (iId < 0 || iPk < 0) return { ok: false, error: 'ชีต snapshot ยังไม่มีคอลัมน์ wms_pk — Run refreshSnapshot ก่อน' };
+    const rows = values.slice(1);
+    const links = fetchWmsLinks_(rows.map((v) => String(v[iId])).filter((x) => /^\d+$/.test(x)));
+    let released = 0, added = 0;
+    rows.forEach((v, i) => {
+      const link = links[String(v[iId])];
+      const pk = link ? String(link.doc_no) : '';
+      const slip = link && link.slip_id !== null && link.slip_id !== undefined ? String(link.slip_id) : '';
+      if (String(v[iPk]) === pk && (iSlip < 0 || String(v[iSlip]) === slip)) return;
+      if (v[iPk] && !pk) released++;
+      if (!v[iPk] && pk) added++;
+      sh.getRange(i + 2, iPk + 1).setValue(pk);
+      if (iSlip >= 0) sh.getRange(i + 2, iSlip + 1).setValue(slip);
+    });
+    return { ok: true, released: released, added: added };
+  } catch (err) {
+    return { ok: false, error: 'อัปเดตเลขใบจาก WMS ไม่สำเร็จ: ' + String(err && err.message ? err.message : err) };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 function existingLinks_() {
   const by = {};
   const sh = SpreadsheetApp.getActive().getSheetByName(SNAPSHOT_SHEET);
@@ -744,6 +789,7 @@ function jsonOut_(action, params) {
     if (action === 'getData') body = getData();
     else if (action === 'getTicketHistory') body = getTicketHistory(params.id);
     else if (action === 'listWmsStaff') body = listWmsStaff();
+    else if (action === 'syncWmsLinks') body = syncWmsLinks();
     else throw new Error('ไม่รู้จัก action: ' + action);
   } catch (err) {
     body = { error: String(err && err.message ? err.message : err) };

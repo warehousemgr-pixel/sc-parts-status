@@ -1,6 +1,6 @@
 // ทดสอบในเครื่อง:  node tools/serve.js
 //   http://localhost:8080/          → เปิด docs/ แบบเดียวกับ GitHub Pages
-//   http://localhost:8081/exec      → API จำลองของ Apps Script (GET ?action=getData | getTicketHistory&id= | listWmsStaff · POST createWmsPickSlip)
+//   http://localhost:8081/exec      → API จำลองของ Apps Script (GET ?action=getData | getTicketHistory&id= | listWmsStaff | syncWmsLinks · POST createWmsPickSlip)
 // ใช้ข้อมูลสมมติจาก docs/demo-data.js เท่านั้น
 const http = require('http');
 const fs = require('fs');
@@ -48,6 +48,11 @@ http.createServer((req, res) => {
   }
   const action = u.searchParams.get('action');
   if (action === 'listWmsStaff') return send(200, W.__MOCK_WMS__.staff());
+  if (action === 'syncWmsLinks') {   // จำลอง: ใบ mock-slip-* ถือว่ายกเลิกแล้ว → ปลด
+    let released = 0;
+    W.__MOCK_DATA__.rows.forEach((r) => { if (/^mock-slip-/.test(String(r.wms_slip_id))) { r.wms_pk = ''; r.wms_slip_id = ''; released++; } });
+    return send(200, { ok: true, released, added: 0 });
+  }
   if (action === 'getData') return send(200, W.__MOCK_DATA__);
   if (action === 'getTicketHistory') {
     const id = u.searchParams.get('id');
