@@ -427,6 +427,26 @@ function refreshCtx(opts) {
   c.Utilities = { formatDate: () => 'now' };
   return c;
 }
+t('refresh: Ticket ใน WMS ที่ยังไม่มีชื่อ → ดึงเคสตาม claim_id จับคู่ชื่อย่อ ส่งกลับ และบอกขั้นใน meta', () => {
+  const asked = [];
+  const c = refreshCtx({ rows: [], res: (url, o) => {
+    if (url.indexOf('/links?ids=') >= 0) return { code: 200, text: '[]' };
+    if (/\/customers$/.test(url) && o.method === 'GET') return { code: 200, text: '{"ok":true,"missing":["501","502","503"]}' };
+    if (/\/customers$/.test(url) && o.method === 'POST') return { code: 200, text: '{"ok":true,"updated":' + JSON.parse(o.payload).items.length + '}' };
+    return { code: 200, text: '{}' };
+  } });
+  c.readCustomerMap_ = () => ({ 'สาขา ก': { abbr: 'siamchai' } });
+  c.fetchAllPages_ = (ds, p) => {
+    if (!p.claim_id) return [{ claim_id: '11', current_status: 'S', branch_name: 'x' }];
+    asked.push(p.claim_id);
+    return [{ claim_id: 501, branch_name: 'สาขา ก' }, { claim_id: 502, branch_name: 'ไม่รู้จัก' }];
+  };
+  c.refreshSnapshotRun_();
+  assert.deepStrictEqual(asked, ['501,502,503']);
+  const post = c.fetched.filter((f) => /\/customers$/.test(f.url) && f.options.method === 'POST').pop();
+  assert.deepStrictEqual(JSON.parse(post.options.payload).items, [{ ticket_id: '501', customer: 'siamchai' }]);
+  assert.ok(c.tables.meta.vals.some((r) => r[0] === 'wms_customers_missing' && r[1] === 'ถาม 3 · พบเคส 2 · จับคู่ได้ 1 · เปลี่ยน 1'));
+});
 t('create: รวมเกิน 2000 บรรทัด → ไม่ POST แจ้งให้เลือกน้อยลง', () => {
   const line = '{"code":"A1","qty":1}';
   const mk = (id) => ({ claim_id: id, parts_json: '[' + new Array(1001).fill(line).join(',') + ']', wms_pk: '' });
