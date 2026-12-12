@@ -7,7 +7,7 @@ const assert = require('assert');
 const src = fs.readFileSync(path.join(__dirname, '..', 'apps-script', 'Code.gs'), 'utf8');
 const ctx = {};
 vm.createContext(ctx);
-vm.runInContext(src + '\n;this.api = { normName_, typeOf_, buildCustomerMap_, partsByClaim_, buildSnapshotRows_, daysSince_, summarize_, TYPE_ORDER, sharedClientCode_, ageBuckets_, AGE_BUCKETS, historyRows_, maskContact_, docShapes_, toNumbersByClaim_, partsJsonByClaim_, parseClaimIds_, buildPickRequest_, customerItems_, pickSummary_, linksByTicket_, wmsResult_ };', ctx);
+vm.runInContext(src + '\n;this.api = { normName_, typeOf_, buildCustomerMap_, partsByClaim_, buildSnapshotRows_, daysSince_, summarize_, TYPE_ORDER, sharedClientCode_, ageBuckets_, AGE_BUCKETS, historyRows_, maskContact_, docShapes_, toNumbersByClaim_, partsJsonByClaim_, parseClaimIds_, buildPickRequest_, customerItems_, customerItemsFromClaims_, pickSummary_, linksByTicket_, wmsResult_ };', ctx);
 const A = ctx.api;
 let n = 0;
 const t = (name, fn) => { fn(); n++; console.log('ok -', name); };
@@ -469,8 +469,11 @@ t('refresh: ดึงเลขใบสำเร็จ → เขียน PK �
     return { code: 200, text: JSON.stringify(ids.filter((id) => id === '1' || id === '201').map((id) => ({ ticket_id: id, slip_id: Number(id) + 1000, doc_no: 'PK-' + id, status: 'open' }))) };
   } });
   c.refreshSnapshotRun_();
-  assert.strictEqual(c.fetched.length, 2);
-  assert.deepStrictEqual(c.fetched.map((f) => f.url.split('ids=')[1].split(',').length), [200, 1]);
+  const links = c.fetched.filter((f) => f.url.indexOf('/links?ids=') >= 0);
+  assert.strictEqual(links.length, 2);
+  assert.deepStrictEqual(links.map((f) => f.url.split('ids=')[1].split(',').length), [200, 1]);
+  // หลังดึงเลขใบสำเร็จ ถาม WMS ต่อว่า Ticket ไหนยังไม่มีชื่อลูกค้า
+  assert.ok(c.fetched.some((f) => /\/customers$/.test(f.url)));
   const snap = c.tables.snapshot;
   const pk = snap.cols.indexOf('wms_pk'); const slip = snap.cols.indexOf('wms_slip_id');
   assert.strictEqual(snap.vals[0][pk], 'PK-1'); assert.strictEqual(snap.vals[0][slip], '1001');
@@ -546,6 +549,16 @@ t('customerItems_: เฉพาะแถวที่มีใบ WMS และ�
     { claim_id: 'abc', abbr: 'x', wms_pk: 'PK-1' },
     { claim_id: '16121', abbr: 'อื่น', wms_pk: 'PK-2612-0005' }]);
   assert.deepStrictEqual(JSON.parse(JSON.stringify(r)), [{ ticket_id: '16121', customer: 'siamchai' }]);
+});
+t('customerItemsFromClaims_: จับคู่ branch_name ก่อน แล้ว dealer_name · ไม่พบ = ข้าม', () => {
+  const map = { 'สยามชัย จอมบึง': { abbr: 'siamchai' }, 'โฮมโปร': { abbr: 'HomePro' } };
+  const r = A.customerItemsFromClaims_([
+    { claim_id: 14893, branch_name: ' สยามชัย  จอมบึง', dealer_name: 'x' },
+    { claim_id: 15248, branch_name: 'ไม่มี', dealer_name: 'โฮมโปร' },
+    { claim_id: 15634, branch_name: 'ไม่มี', dealer_name: 'ไม่มี' },
+    { claim_id: 14893, branch_name: 'โฮมโปร' }], map);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(r)),
+    [{ ticket_id: '14893', customer: 'siamchai' }, { ticket_id: '15248', customer: 'HomePro' }]);
 });
 t('create: มีแต่รหัส X → ไม่ POST คืน blocked', () => {
   const c = wmsCtx({ rows: [{ claim_id: '11', parts_json: '[{"code":"X-1","qty":1}]', wms_pk: '' }] });
