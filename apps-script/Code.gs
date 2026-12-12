@@ -227,7 +227,23 @@ function buildPickRequest_(claimIds, rows) {
     const t = { ticket_id: String(id), lines: lines.map((l) => ({ code: l.code, qty: l.qty })) };
     const to = String(r.to_no === null || r.to_no === undefined ? '' : r.to_no).trim().slice(0, 200);
     if (to) t.to_no = to;   // WMS ใช้เป็น "อ้างอิง (เลขใบต้นทาง)"
+    const cust = String(r.abbr === null || r.abbr === undefined ? '' : r.abbr).trim().slice(0, 100);
+    if (cust) t.customer = cust;   // WMS แสดงชื่อลูกค้า (ชื่อย่อ) ข้างเลข Ticket
     out.tickets.push(t);
+  });
+  return out;
+}
+
+// แถว snapshot ที่มีใบใน WMS แล้ว → [{ticket_id, customer}] (ชื่อย่อลูกค้า ≤100) ส่งให้ WMS เติมชื่อลูกค้าข้าง Ticket
+function customerItems_(rows) {
+  const out = [];
+  const seen = {};
+  (rows || []).forEach((r) => {
+    const id = String(r.claim_id === null || r.claim_id === undefined ? '' : r.claim_id).trim();
+    const cust = String(r.abbr === null || r.abbr === undefined ? '' : r.abbr).trim().slice(0, 100);
+    if (!/^\d{1,20}$/.test(id) || !cust || !r.wms_pk || seen[id]) return;
+    seen[id] = true;
+    out.push({ ticket_id: id, customer: cust });
   });
   return out;
 }
@@ -539,6 +555,15 @@ function refreshSnapshotRun_() {
   }
 
   const result = buildSnapshotRows_(claims, parts, customerMap, toByClaim, linkByClaim);
+  let wmsCustomers = '';
+  if (wmsLinks === 'ok') {
+    try {
+      wmsCustomers = String(pushWmsCustomers_(result.rows));
+    } catch (err) {
+      wmsCustomers = 'error: ' + String(err && err.message ? err.message : err);
+      Logger.log('ส่งชื่อลูกค้าให้ WMS ไม่สำเร็จ (ข้ามไป): ' + wmsCustomers);
+    }
+  }
   writeTable_(SNAPSHOT_SHEET, SNAPSHOT_COLUMNS, result.rows.map((r) => SNAPSHOT_COLUMNS.map((c) => String(r[c]))));
   writeTable_(UNMATCHED_SHEET, ['branch_name', 'dealer_name', 'จำนวนเคส'],
     result.unmatched.map((u) => [u.branch_name, u.dealer_name, String(u.count)]));
@@ -552,6 +577,7 @@ function refreshSnapshotRun_() {
     ['with_to_no', String(result.rows.filter((r) => r.to_no).length)],
     ['with_wms_pk', String(result.rows.filter((r) => r.wms_pk).length)],
     ['wms_links', wmsLinks],
+    ['wms_customers_updated', wmsCustomers],
     ['unmatched_claims', String(claims.length - result.rows.length)],
   ]);
   Logger.log('ดึงจาก API ' + claims.length + ' เคส · แสดง ' + result.rows.length + ' · ไม่พบในไฟล์ชื่อย่อ ' +
@@ -581,6 +607,19 @@ function fetchWmsLinks_(ids) {
     Object.assign(by, linksByTicket_(body));
   }
   return by;
+}
+
+// ส่งชื่อลูกค้าของ Ticket ที่มีใบแล้วให้ WMS (ทีละ 1000) — WMS แก้เฉพาะชื่อ ไม่แตะสต็อก/ใบ · คืนจำนวนที่เปลี่ยน · ผิดพลาด = throw
+// ใบเก่าที่สร้างก่อนมีชื่อลูกค้าจะได้ชื่อในรอบ refresh ถัดไป และชื่อที่แก้ในชีต Data ลูกค้า ก็ตามไปด้วย
+function pushWmsCustomers_(rows) {
+  const items = customerItems_(rows);
+  let updated = 0;
+  for (let i = 0; i < items.length; i += 1000) {
+    const body = wmsFetch_('POST', '/api/integrations/sc/customers', { items: items.slice(i, i + 1000) });
+    if (!body || body.ok !== true) throw new Error((body && body.error) || 'WMS ตอบกลับผิดพลาด');
+    updated += Number(body.updated) || 0;
+  }
+  return updated;
 }
 
 // ปุ่ม "อัปเดตเลขใบจาก WMS": ยกเลิกใบใน WMS แล้วกดปุ่มนี้ Ticket กลับมาติ๊กได้ทันที ไม่ต้องรอ refresh 15 นาที

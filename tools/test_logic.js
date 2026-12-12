@@ -7,7 +7,7 @@ const assert = require('assert');
 const src = fs.readFileSync(path.join(__dirname, '..', 'apps-script', 'Code.gs'), 'utf8');
 const ctx = {};
 vm.createContext(ctx);
-vm.runInContext(src + '\n;this.api = { normName_, typeOf_, buildCustomerMap_, partsByClaim_, buildSnapshotRows_, daysSince_, summarize_, TYPE_ORDER, sharedClientCode_, ageBuckets_, AGE_BUCKETS, historyRows_, maskContact_, docShapes_, toNumbersByClaim_, partsJsonByClaim_, parseClaimIds_, buildPickRequest_, pickSummary_, linksByTicket_, wmsResult_ };', ctx);
+vm.runInContext(src + '\n;this.api = { normName_, typeOf_, buildCustomerMap_, partsByClaim_, buildSnapshotRows_, daysSince_, summarize_, TYPE_ORDER, sharedClientCode_, ageBuckets_, AGE_BUCKETS, historyRows_, maskContact_, docShapes_, toNumbersByClaim_, partsJsonByClaim_, parseClaimIds_, buildPickRequest_, customerItems_, pickSummary_, linksByTicket_, wmsResult_ };', ctx);
 const A = ctx.api;
 let n = 0;
 const t = (name, fn) => { fn(); n++; console.log('ok -', name); };
@@ -527,6 +527,25 @@ t('buildPickRequest_: ส่ง to_no ต่อ Ticket (trim · ตัด 200 ·
   assert.strictEqual(t5[1].to_no, 'TO00002642, TO00002650');
   assert.ok(!('to_no' in t5[2])); assert.ok(!('to_no' in t5[4]));
   assert.strictEqual(t5[3].to_no.length, 200);
+});
+t('buildPickRequest_: ส่ง customer (ชื่อย่อ) ต่อ Ticket · ว่าง = ไม่ใส่', () => {
+  const rows = [
+    { claim_id: '1', parts_json: '[{"code":"A","qty":1}]', wms_pk: '', abbr: ' siamchai ' },
+    { claim_id: '2', parts_json: '[{"code":"A","qty":1}]', wms_pk: '', abbr: '' },
+    { claim_id: '3', parts_json: '[{"code":"A","qty":1}]', wms_pk: '', abbr: 'H'.repeat(150) }];
+  const t3 = A.buildPickRequest_(['1', '2', '3'], rows).tickets;
+  assert.strictEqual(t3[0].customer, 'siamchai');
+  assert.ok(!('customer' in t3[1]));
+  assert.strictEqual(t3[2].customer.length, 100);
+});
+t('customerItems_: เฉพาะแถวที่มีใบ WMS และชื่อย่อ · Ticket ตัวเลข · ไม่ซ้ำ', () => {
+  const r = A.customerItems_([
+    { claim_id: 16121, abbr: 'siamchai', wms_pk: 'PK-2612-0005' },
+    { claim_id: '16122', abbr: 'HomePro', wms_pk: '' },
+    { claim_id: '16123', abbr: '', wms_pk: 'PK-2612-0005' },
+    { claim_id: 'abc', abbr: 'x', wms_pk: 'PK-1' },
+    { claim_id: '16121', abbr: 'อื่น', wms_pk: 'PK-2612-0005' }]);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(r)), [{ ticket_id: '16121', customer: 'siamchai' }]);
 });
 t('create: มีแต่รหัส X → ไม่ POST คืน blocked', () => {
   const c = wmsCtx({ rows: [{ claim_id: '11', parts_json: '[{"code":"X-1","qty":1}]', wms_pk: '' }] });
