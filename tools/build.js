@@ -35,7 +35,10 @@ abbrs.forEach(([abbr, count]) => {
       const i = line.lastIndexOf(' ×'), head = line.slice(0, i), sp = head.indexOf(' ');
       return { code: head.slice(0, sp), name: head.slice(sp + 1), qty: Number(line.slice(i + 2)) };
     });
-    const hasSlip = rows.length % 5 === 4;   // ~1 ใน 5 เคสมีใบเบิก WMS แล้ว
+    // แท็บสถานะ: ~1 ใน 6 เคส = 3.1 ไม่มีอะไหล่ · ~1 ใน 9 = 3.3 ส่งพ่นสี · ที่เหลือ = 3 ส่งเบิกอะไหล่แล้ว
+    const stage = rows.length % 6 === 5 ? '3.1' : rows.length % 9 === 7 ? '3.3' : '3';
+    const status = { '3': '3. ส่งเบิกอะไหล่แล้ว', '3.1': '3.1 ไม่มีอะไหล่', '3.3': '3.3 ส่งพ่นสี' }[stage];
+    const hasSlip = stage === '3' && rows.length % 5 === 4;   // ~1 ใน 5 เคส (แท็บ 3) มีใบเบิก WMS แล้ว
     rows.push({
       claim_id: String(id += 7 + rnd(40)),
       type: types[rnd(3)],
@@ -46,7 +49,7 @@ abbrs.forEach(([abbr, count]) => {
       sales: sales[p],
       problem_category: cats[rnd(cats.length)],
       problem_subcategory: '',
-      current_status: '3. ส่งเบิกอะไหล่แล้ว',
+      current_status: status,
       current_status_at: new Date(Date.now() - days * 86400000).toISOString(),
       created_at: new Date(Date.now() - (days + 2 + rnd(10)) * 86400000).toISOString(),
       parts_count: '1',
@@ -55,6 +58,7 @@ abbrs.forEach(([abbr, count]) => {
       wms_pk: hasSlip ? 'PK-2612-' + (8000 + rows.length) : '',
       wms_slip_id: hasSlip ? 'mock-slip-' + (8000 + rows.length) : '',
       to_no: rnd(8) ? 'TO0000' + String(id).slice(-4) : '',
+      stage,
       days,
     });
   }
@@ -68,7 +72,7 @@ const mockHistory = `window.__MOCK_HISTORY__ = function (id) {
   return { rows: [
     { status: '1. รอตรวจสอบ', changed_at: new Date(t1).toISOString(), changed_by: 'ผู้ใช้ตัวอย่าง A', responsible: 'ทีมบริการตัวอย่าง', svo_no: '', tracking_no: '' },
     { status: '2. อนุมัติ', changed_at: new Date(mid).toISOString(), changed_by: 'ผู้ใช้ตัวอย่าง B', responsible: 'ทีมบริการตัวอย่าง', svo_no: 'SVO-0000' + (id % 97), tracking_no: '' },
-    { status: '3. ส่งเบิกอะไหล่แล้ว', changed_at: r.current_status_at, changed_by: 'ผู้ใช้ตัวอย่าง C', responsible: 'คลังตัวอย่าง', svo_no: '', tracking_no: '', to_no: r.to_no },
+    { status: r.current_status, changed_at: r.current_status_at, changed_by: 'ผู้ใช้ตัวอย่าง C', responsible: 'คลังตัวอย่าง', svo_no: '', tracking_no: '', to_no: r.to_no },
   ] };
 };`;
 

@@ -40,6 +40,18 @@
   .top h1 { margin: 0; font-size: 17px; font-weight: 600; }
   .top .when { margin-left: auto; color: var(--ink-2); font-size: 13px; text-align: right; }
 
+  /* ---------- stage tabs (3 / 3.1 / 3.3) */
+  .tabs { border-bottom: 1px solid var(--rule); background: #fff; }
+  .tabs .wrap { display: flex; gap: 28px; overflow-x: auto; scrollbar-width: none; }
+  .tabs .wrap::-webkit-scrollbar { display: none; }
+  .tabs button { appearance: none; background: none; border: 0; border-bottom: 3px solid transparent; margin-bottom: -1px; padding: 14px 0 11px; cursor: pointer; white-space: nowrap; color: var(--ink-2); font-size: 15px; display: flex; align-items: baseline; gap: 8px; transition: color .15s, border-color .15s; }
+  .tabs button:hover { color: var(--ink); }
+  .tabs button[aria-selected="true"] { color: var(--brand-ink); border-bottom-color: var(--brand); font-weight: 600; }
+  .tabs .code { font-weight: 600; }
+  .tabs .cnt { min-width: 26px; padding: 0 8px; border-radius: 999px; background: var(--tint); color: var(--ink-2); font-size: 13px; font-weight: 500; text-align: center; }
+  .tabs button[aria-selected="true"] .cnt { background: var(--brand); color: #fff; }
+  .tabs .cnt.has-late { box-shadow: inset 0 0 0 1px var(--late); }
+
   /* ---------- type strip */
   .strip { display: grid; grid-template-columns: repeat(4, 1fr); border-bottom: 1px solid var(--rule); }
   .strip button { appearance: none; background: none; border: 0; border-right: 1px solid var(--rule); text-align: left; padding: 22px 24px 18px; cursor: pointer; position: relative; }
@@ -64,6 +76,16 @@
   .fgrid select:hover, .fgrid input:hover, .sortsel:hover { border-color: var(--brand); }
   .fgrid select:focus, .fgrid input:focus, .sortsel:focus { border-color: var(--brand); outline: none; box-shadow: 0 0 0 3px rgba(0, 151, 57, .15); }
   .fgrid .clear { height: 38px; padding: 0 4px; }
+
+  /* ---------- ปุ่มกรองใบเบิก WMS (แท็บ 3) */
+  .wmsseg { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; padding: 14px 0; border-bottom: 1px solid var(--rule); }
+  .wmsseg[hidden] { display: none; }
+  .wmsseg .lbl { font-size: 13px; color: var(--ink-2); margin-right: 4px; }
+  .wmsseg button { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 14px; border: 1px solid var(--rule); border-radius: 999px; background: #fff; cursor: pointer; font-size: 14px; transition: background-color .15s, border-color .15s, color .15s; }
+  .wmsseg button:hover { border-color: var(--brand); color: var(--brand-ink); }
+  .wmsseg button[aria-pressed="true"] { background: var(--brand); border-color: var(--brand); color: #fff; font-weight: 500; }
+  .wmsseg .n { font-size: 13px; color: var(--ink-2); }
+  .wmsseg button[aria-pressed="true"] .n { color: #fff; }
 
   /* ---------- sections */
   section.block { padding: 28px 0 8px; }
@@ -131,6 +153,7 @@
   #tickets .col-days { font-weight: 500; }
   .clip { display: block; max-width: 34ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #tickets .col-cat .clip { max-width: 22ch; color: var(--ink-2); }
+  #tickets .col-codes .clip { max-width: 44ch; font-weight: 500; }
   .mobile-line { display: none; }
   .late-n { color: var(--late); font-weight: 600; }
   .col-type, .col-id, .col-days { white-space: nowrap; }
@@ -225,6 +248,8 @@
     .top img { height: 22px; }
     .top h1 { font-size: 15px; }
     .top .when { font-size: 12px; }
+    .tabs .wrap { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+    .tabs button { font-size: 13px; line-height: 1.35; padding: 10px 0 8px; white-space: normal; text-align: left; flex-direction: column; align-items: flex-start; gap: 4px; }
 
     .strip { grid-template-columns: repeat(2, 1fr); }
     .strip button { padding: 14px 12px 12px; border-bottom: 1px solid var(--rule); }
@@ -262,7 +287,7 @@
     #tickets.canpick .col-days { grid-column: 3; }
     #tickets .col-wms { display: none; }
     #tickets .col-to, #tickets .col-type, #tickets .col-abbr, #tickets .col-where, #tickets .col-cat, #tickets .col-parts { display: none; }
-    #tickets .col-branch { grid-column: 1; min-width: 0; }
+    #tickets .col-main { grid-column: 1; min-width: 0; }
     #tickets .clip { max-width: 100%; }
     #tickets .mobile-line { display: block; font-size: 13px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     #tickets .mobile-meta { display: inline; }
@@ -297,8 +322,11 @@
     <div class="when"><span id="updated">กำลังโหลดข้อมูล</span><br><button class="linkbtn" id="btnReload">โหลดใหม่</button></div>
   </div>
 </header>
+<nav class="tabs" aria-label="เลือกสถานะ">
+  <div class="wrap" id="stageTabs" role="tablist"></div>
+</nav>
 
-<main class="wrap">
+<main class="wrap" id="stagePanel" role="tabpanel">
   <p class="demo" id="demo" hidden>นี่คือข้อมูลตัวอย่าง ยังไม่ได้เชื่อมกับระบบ EM</p>
   <div class="error" id="error" role="alert"></div>
 
@@ -316,6 +344,13 @@
       <button class="linkbtn clear" id="btnClear">ล้างตัวกรอง</button>
     </div>
   </details>
+
+  <div class="wmsseg" id="wmsSeg" role="group" aria-label="กรองตามใบเบิก WMS" hidden>
+    <span class="lbl">ใบเบิก WMS</span>
+    <button type="button" data-wms="" aria-pressed="true">ทั้งหมด <span class="n">0</span></button>
+    <button type="button" data-wms="none" aria-pressed="false">ยังไม่เปิดใบ <span class="n">0</span></button>
+    <button type="button" data-wms="has" aria-pressed="false">เปิดใบแล้ว <span class="n">0</span></button>
+  </div>
 
   <section class="block" aria-labelledby="hAge">
     <div class="bhead">
@@ -436,6 +471,23 @@
   let page = 1, pageSize = 20;
   const HISTORY = {};
 
+  // ---------- แท็บสถานะ (3 / 3.1 / 3.3) · จำแท็บไว้ใน URL เช่น #3.1 เพื่อแชร์ลิงก์ได้
+  const DEFAULT_STAGE = STAGES[0].key;
+  const stageFromHash = () => {
+    let h = '';
+    try { h = decodeURIComponent(location.hash.slice(1)); } catch (e) { h = ''; }
+    return STAGES.some((s) => s.key === h) ? h : DEFAULT_STAGE;
+  };
+  let stage = stageFromHash();
+  const stageOfRow = (r) => r.stage || DEFAULT_STAGE;   // แถวเก่าที่ยังไม่มีคอลัมน์ stage = แท็บ 3
+  const stageRows = () => ROWS.filter((r) => stageOfRow(r) === stage);
+  const stageLabel = (k) => { const s = STAGES.find((x) => x.key === (k || stage)); return s ? s.label : ''; };
+  const canPick = () => CAN_CREATE && stage === PICK_STAGE;   // แท็บอื่นดูอย่างเดียว
+  // กรองใบเบิก WMS: '' = ทั้งหมด · 'none' = ยังไม่เปิดใบ · 'has' = เปิดใบแล้ว (ใช้เฉพาะแท็บ PICK_STAGE)
+  let wmsFilter = '';
+  const wmsFilterNow = () => (stage === PICK_STAGE ? wmsFilter : '');
+  const wmsMatch = (r, f) => !f || (f === 'has' ? !!r.wms_pk : !r.wms_pk);
+
   // ---------- มือถือ: พับตัวกรองไว้ · จอใหญ่: เปิดเสมอ
   const mq = window.matchMedia('(max-width: 680px)');
   const syncFilters = () => { if (mq.matches) $('filters').removeAttribute('open'); else $('filters').setAttribute('open', ''); };
@@ -517,16 +569,57 @@
     const u = data.meta && data.meta.updated_at;
     $('updated').textContent = u ? 'ข้อมูล ณ ' + new Date(u).toLocaleString('th-TH', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + ' น.' : 'ยังไม่มีข้อมูล';
     $('foot').textContent = u
-      ? 'ดึงจาก EMTogether อัตโนมัติทุก 15 นาทีแสดงเฉพาะเคสที่สถานะปัจจุบันคือ “ส่งเบิกอะไหล่แล้ว” และสาขาที่อยู่ในรายชื่อลูกค้า สีแดงคือค้างเกิน ' + OVERDUE_DAYS + ' วัน'
+      ? 'ดึงจาก EMTogether อัตโนมัติทุก 15 นาที แสดงเฉพาะเคสที่สถานะปัจจุบันคือ ' + STAGES.map((s) => s.key + ' “' + s.label + '”').join(', ') +
+        ' (แยกตามแท็บ) และสาขาที่อยู่ในรายชื่อลูกค้า สีแดงคือค้างเกิน ' + OVERDUE_DAYS + ' วัน · สร้างใบเบิก WMS ได้เฉพาะแท็บ ' + PICK_STAGE
       : 'ยังไม่มีข้อมูล ให้ผู้ดูแลระบบรัน refreshSnapshot ใน Apps Script';
+    fillFilters();
+    render();
+  }
+
+  // ตัวเลือกในตัวกรองมาจากเคสของแท็บที่เปิดอยู่ (ค่าที่เลือกไว้คงอยู่ถ้ายังมีในแท็บนี้)
+  function fillFilters() {
     fillSelect('fType', TYPES);
     fillSelect('fAbbr', uniq('abbr'));
     fillSelect('fProvince', uniq('province'));
     fillSelect('fSales', uniq('sales'));
-    render();
   }
 
-  function uniq(f) { return Array.from(new Set(ROWS.map((r) => r[f] || 'ไม่ระบุ'))).sort((a, b) => a.localeCompare(b, 'th')); }
+  function uniq(f) { return Array.from(new Set(stageRows().map((r) => r[f] || 'ไม่ระบุ'))).sort((a, b) => a.localeCompare(b, 'th')); }
+
+  function renderTabs() {
+    const box = $('stageTabs');
+    if (!box.children.length) {
+      box.innerHTML = STAGES.map((s) => '<button type="button" role="tab" id="tab-' + esc(s.key) + '" data-stage="' + esc(s.key) + '">' +
+        '<span><span class="code">' + esc(s.key) + '</span> ' + esc(s.label) + '</span><span class="cnt">0</span></button>').join('');
+    }
+    Array.from(box.children).forEach((b) => {
+      const k = b.dataset.stage;
+      const list = ROWS.filter((r) => stageOfRow(r) === k);
+      const late = list.filter((r) => isLate(r.days)).length;
+      const on = k === stage;
+      b.setAttribute('aria-selected', String(on));
+      b.tabIndex = on ? 0 : -1;
+      const c = b.querySelector('.cnt');
+      c.textContent = fmt(list.length);
+      c.classList.toggle('has-late', late > 0);
+      c.setAttribute('aria-label', fmt(list.length) + ' เคส' + (late ? ' ค้างเกิน ' + OVERDUE_DAYS + ' วัน ' + fmt(late) + ' เคส' : ''));
+    });
+    $('stagePanel').setAttribute('aria-labelledby', 'tab-' + stage);
+  }
+
+  function setStage(k, fromHash) {
+    if (!STAGES.some((s) => s.key === k) || k === stage) return;
+    stage = k;
+    if (!fromHash) {   // หน้า Apps Script อยู่ใน iframe อาจเปลี่ยน URL ไม่ได้ — ไม่เป็นไร แท็บยังสลับได้
+      try { history.replaceState(null, '', '#' + encodeURIComponent(k)); } catch (e) { /* ignore */ }
+    }
+    SELECTED.clear();
+    closeDetail();
+    ageIdx = -1;
+    page = 1;
+    fillFilters();
+    render();
+  }
 
   function fillSelect(id, values) {
     const el = $(id), cur = el.value;
@@ -534,30 +627,46 @@
     if (values.indexOf(cur) >= 0) el.value = cur;
   }
 
-  // skip: 'type' = ไม่กรองประเภท (แถบตัวเลขบนสุด) · 'age' = ไม่กรองช่วงอายุ (กราฟ)
+  // skip: 'type' = ไม่กรองประเภท (แถบตัวเลขบนสุด) · 'age' = ไม่กรองช่วงอายุ (กราฟ) · 'wms' = ไม่กรองใบเบิก (ตัวเลขบนปุ่ม)
   function filtered(skip) {
+    const w = skip === 'wms' ? '' : wmsFilterNow();
     const t = $('fType').value, a = $('fAbbr').value, p = $('fProvince').value, s = $('fSales').value;
     const d = Number($('fDays').value || 0), q = $('fText').value.trim().toLowerCase();
     const b = ageIdx >= 0 ? AGE_BUCKETS[ageIdx] : null;
-    return ROWS.filter((r) =>
+    return stageRows().filter((r) =>
       (skip === 'type' || !t || r.type === t) &&
       (!a || (r.abbr || 'ไม่ระบุ') === a) &&
       (!p || (r.province || 'ไม่ระบุ') === p) &&
       (!s || (r.sales || 'ไม่ระบุ') === s) &&
       (!d || (r.days || 0) >= d) &&
       (skip === 'age' || !b || (r.days !== null && r.days >= b[1] && r.days <= b[2])) &&
+      wmsMatch(r, w) &&
       (!q || [r.claim_id, r.to_no, r.wms_pk, r.branch_name, r.dealer_name, r.parts, r.problem_category].join(' ').toLowerCase().indexOf(q) >= 0));
   }
 
   function render() {
+    renderTabs();
     renderStrip(filtered('type'));
     renderAge(filtered('age'));
     const rows = filtered();
     renderSummary(rows);
     renderTickets(rows);
-    const active = FILTER_IDS.filter((id) => $(id).value).length + (ageIdx >= 0 ? 1 : 0);
+    renderWmsSeg(filtered('wms'));
+    const active = FILTER_IDS.filter((id) => $(id).value).length + (ageIdx >= 0 ? 1 : 0) + (wmsFilterNow() ? 1 : 0);
     $('filterCount').textContent = active ? 'ใช้อยู่ ' + active + ' รายการ' : 'ทั้งหมด';
     firstRender = false;
+  }
+
+  // ---------- ปุ่มกรองใบเบิก WMS (แสดงเฉพาะแท็บ 3) · ตัวเลข = จำนวนเคสตามตัวกรองอื่น
+  function renderWmsSeg(rows) {
+    const box = $('wmsSeg');
+    box.hidden = stage !== PICK_STAGE;
+    if (box.hidden) return;
+    Array.from(box.querySelectorAll('button[data-wms]')).forEach((b) => {
+      const f = b.dataset.wms;
+      b.setAttribute('aria-pressed', String(f === wmsFilter));
+      b.querySelector('.n').textContent = fmt(rows.filter((r) => wmsMatch(r, f)).length);
+    });
   }
 
   // ---------- แถบประเภท (สร้างครั้งเดียว แล้วอัปเดตตัวเลข)
@@ -648,6 +757,24 @@
     ['branch_name', 'สาขา', 'col-branch'], ['province', 'จังหวัด', 'col-where'],
     ['problem_category', 'หมวดปัญหา', 'col-cat'], ['parts', 'อะไหล่', 'n col-parts'], ['days', 'ค้าง (วัน)', 'n col-days'],
   ];
+  // แท็บ 3.1 ไม่มีอะไหล่: ไม่แสดงสาขา/จังหวัด แต่แสดงรหัสอะไหล่ที่ขาดแทน (ทุกรหัสที่เคสขอเบิก ยกเว้นรหัส X = ค่าใช้จ่าย)
+  const MISSING_STAGE = '3.1';
+  const TICKET_COLS_MISSING = [
+    ['claim_id', 'Ticket', 'n col-id'], ['to_no', 'เลขที่ TO', 'col-to'], ['wms_pk', 'ใบเบิก WMS', 'col-wms'], ['type', 'ประเภท', 'col-type'], ['abbr', 'ลูกค้า', 'col-abbr'],
+    ['missing_codes', 'รหัสที่ไม่มีอะไหล่', 'col-codes'],
+    ['problem_category', 'หมวดปัญหา', 'col-cat'], ['days', 'ค้าง (วัน)', 'n col-days'],
+  ];
+  const UNSORTABLE = ['parts', 'problem_category', 'missing_codes'];
+  // รหัสอะไหล่ของเคส (ไม่ซ้ำ ตามลำดับ) จาก parts_json · ไม่มี/อ่านไม่ได้ ใช้คำแรกของแต่ละบรรทัดใน parts · ตัดรหัสขึ้นต้น X
+  function partCodes(r) {
+    let codes = [];
+    try {
+      const list = JSON.parse(r.parts_json || '[]');
+      if (Array.isArray(list)) codes = list.map((l) => String(l && l.code != null ? l.code : '').trim());
+    } catch (e) { codes = []; }
+    if (!codes.length) codes = String(r.parts || '').split('\n').map((x) => x.trim().split(' ')[0]);
+    return codes.filter((c, i) => c && !/^x/i.test(c) && codes.indexOf(c) === i);
+  }
   const shortCat = (s) => String(s || '').replace(/\s*\([^)]*\)\s*$/, '');   // "ปัญหาแบตเตอรี่ (Battery System)" → "ปัญหาแบตเตอรี่"
   const wmsLink = (r) => r.wms_pk
     ? (r.wms_slip_id ? '<a href="' + esc(WMS_BASE_URL + '/picks/' + encodeURIComponent(r.wms_slip_id)) + '" target="_blank" rel="noopener">' + esc(r.wms_pk) + '</a>' : esc(r.wms_pk))
@@ -666,28 +793,35 @@
     page = Math.min(Math.max(1, page), pageCount);
     const start = (page - 1) * pageSize;
     const pageRows = sorted.slice(start, start + pageSize);
-    $('tickets').classList.toggle('canpick', CAN_CREATE);
-    let html = '<thead><tr>' + (CAN_CREATE ? '<th class="col-pick"><input type="checkbox" data-pickall aria-label="เลือกทุก ticket ในหน้านี้"></th>' : '') + TICKET_COLS.map((c) => {
-      const sortable = c[0] !== 'parts' && c[0] !== 'problem_category';
+    const pick = canPick();
+    const missing = stage === MISSING_STAGE;
+    const cols = missing ? TICKET_COLS_MISSING : TICKET_COLS;
+    $('tickets').classList.toggle('canpick', pick);
+    let html = '<thead><tr>' + (pick ? '<th class="col-pick"><input type="checkbox" data-pickall aria-label="เลือกทุก ticket ในหน้านี้"></th>' : '') + cols.map((c) => {
+      const sortable = UNSORTABLE.indexOf(c[0]) < 0;
       return '<th class="' + c[2] + (sortable ? ' sortable' : '') + '"' + (sortable ? ' data-sort="' + c[0] + '"' : '') +
         (sortKey === c[0] ? ' aria-sort="' + (sortDir < 0 ? 'descending' : 'ascending') + '"' : '') + '>' +
         c[1] + (sortKey === c[0] ? (sortDir < 0 ? ' ↓' : ' ↑') : '') + '</th>';
     }).join('') + '</tr></thead><tbody>';
-    if (!sorted.length) html += '<tr><td colspan="' + (TICKET_COLS.length + (CAN_CREATE ? 1 : 0)) + '" class="empty">ไม่พบเคสตามตัวกรองนี้ ลองล้างตัวกรอง</td></tr>';
+    if (!sorted.length) html += '<tr><td colspan="' + (cols.length + (pick ? 1 : 0)) + '" class="empty">' +
+      (stageRows().length ? 'ไม่พบเคสตามตัวกรองนี้ ลองล้างตัวกรอง' : 'ไม่มีเคสในสถานะ “' + esc(stageLabel()) + '” ตอนนี้') + '</td></tr>';
     pageRows.forEach((r) => {
       const cat = shortCat(r.problem_category), pc = partCount(r.parts);
-      const line = [r.to_no, r.wms_pk, r.province, cat, pc ? 'อะไหล่ ' + pc + ' รายการ' : ''].filter((x) => x).map(esc).join(' · ');
+      const line = (missing ? [r.to_no, r.wms_pk, cat] : [r.to_no, r.wms_pk, r.province, cat, pc ? 'อะไหล่ ' + pc + ' รายการ' : '']).filter((x) => x).map(esc).join(' · ');
+      const codes = missing ? partCodes(r).join(', ') : '';
       html += '<tr tabindex="0" data-id="' + esc(r.claim_id) + '" class="' + (String(r.claim_id) === openId ? 'current' : '') + '" aria-label="เปิดรายละเอียด ticket ' + esc(r.claim_id) + '">' +
-        (CAN_CREATE ? '<td class="col-pick">' + (r.wms_pk ? '' : '<input type="checkbox" data-pick="' + esc(r.claim_id) + '" aria-label="เลือก ticket ' + esc(r.claim_id) + '"' + (SELECTED.has(String(r.claim_id)) ? ' checked' : '') + '>') + '</td>' : '') +
+        (pick ? '<td class="col-pick">' + (r.wms_pk ? '' : '<input type="checkbox" data-pick="' + esc(r.claim_id) + '" aria-label="เลือก ticket ' + esc(r.claim_id) + '"' + (SELECTED.has(String(r.claim_id)) ? ' checked' : '') + '>') + '</td>' : '') +
         '<td class="n col-id">' + esc(r.claim_id) + ' <span class="mobile-meta">' + esc(r.type) + ', ' + esc(r.abbr) + '</span></td>' +
         '<td class="col-to">' + (r.to_no ? esc(r.to_no) : '<span class="zero">-</span>') + '</td>' +
         '<td class="col-wms">' + (r.wms_pk ? wmsLink(r) : '<span class="zero">-</span>') + '</td>' +
         '<td class="col-type">' + esc(r.type) + '</td>' +
         '<td class="col-abbr">' + esc(r.abbr) + '</td>' +
-        '<td class="col-branch"><span class="clip" title="' + esc(r.branch_name) + '">' + esc(r.branch_name) + '</span><span class="mobile-line">' + line + '</span></td>' +
-        '<td class="col-where">' + esc(r.province) + '</td>' +
+        (missing
+          ? '<td class="col-codes col-main">' + (codes ? '<span class="clip" title="' + esc(codes) + '">' + esc(codes) + '</span>' : '<span class="zero">ไม่มีรายการอะไหล่</span>') + '<span class="mobile-line">' + line + '</span></td>'
+          : '<td class="col-branch col-main"><span class="clip" title="' + esc(r.branch_name) + '">' + esc(r.branch_name) + '</span><span class="mobile-line">' + line + '</span></td>' +
+            '<td class="col-where">' + esc(r.province) + '</td>') +
         '<td class="col-cat"><span class="clip" title="' + esc(r.problem_category) + '">' + esc(cat || '-') + '</span></td>' +
-        '<td class="n col-parts">' + (pc ? fmt(pc) : '<span class="zero">-</span>') + '</td>' +
+        (missing ? '' : '<td class="n col-parts">' + (pc ? fmt(pc) : '<span class="zero">-</span>') + '</td>') +
         '<td class="n col-days' + (isLate(r.days) ? ' late-n' : '') + '">' + (r.days === null || r.days === undefined ? '-' : fmt(r.days)) + '</td></tr>';
     });
     $('tickets').innerHTML = html + '</tbody>';
@@ -698,8 +832,8 @@
 
   // ---------- เลือก ticket เพื่อสร้างใบเบิก
   function updatePickUI() {
-    $('btnWms').hidden = !CAN_CREATE;
-    $('btnSync').hidden = !CAN_CREATE;
+    $('btnWms').hidden = !canPick();
+    $('btnSync').hidden = !canPick();
     $('btnWms').textContent = 'สร้างใบเบิก WMS (' + SELECTED.size + ')';
     $('btnWms').disabled = SELECTED.size === 0;
     const all = $('tickets').querySelector('input[data-pickall]');
@@ -779,7 +913,7 @@
     const body = $('dBody');
     body.innerHTML =
       '<div class="daysbig' + (late ? ' over' : '') + '"><b>' + (r.days === null || r.days === undefined ? '-' : fmt(r.days)) + '</b>' +
-      '<span>วัน ที่อยู่ในสถานะ “' + esc(r.current_status || 'ส่งเบิกอะไหล่แล้ว') + '”' + (late ? ' เกินกำหนด ' + OVERDUE_DAYS + ' วัน' : '') + '</span></div>' +
+      '<span>วัน ที่อยู่ในสถานะ “' + esc(r.current_status || stageLabel(stageOfRow(r))) + '”' + (late ? ' เกินกำหนด ' + OVERDUE_DAYS + ' วัน' : '') + '</span></div>' +
       '<dl class="dl">' +
         '<dt>เลขที่ TO</dt><dd>' + (r.to_no ? '<b>' + esc(r.to_no) + '</b>' : '<span class="muted">ยังไม่มี</span>') + '</dd>' +
         '<dt>ใบเบิก WMS</dt><dd>' + (r.wms_pk ? wmsLink(r) : '<span class="muted">ยังไม่มี</span>') + '</dd>' +
@@ -790,7 +924,7 @@
         '<dt>เซลล์</dt><dd>' + esc(r.sales) + '</dd>' +
         '<dt>หมวดปัญหา</dt><dd>' + esc(r.problem_category || '-') + (r.problem_subcategory ? '<span class="sub">' + esc(r.problem_subcategory) + '</span>' : '') + '</dd>' +
         '<dt>เปิดเคส</dt><dd>' + fmtDate(r.created_at) + '</dd>' +
-        '<dt>ส่งเบิกเมื่อ</dt><dd>' + fmtDate(r.current_status_at) + '</dd>' +
+        '<dt>เข้าสถานะเมื่อ</dt><dd>' + fmtDate(r.current_status_at) + '</dd>' +
       '</dl>' +
       '<div class="dsec"><h4>อะไหล่ที่ขอเบิก' + (parts.length ? ' ' + parts.length + ' รายการ' : '') + '</h4>' +
         (parts.length
@@ -871,7 +1005,7 @@
     const csv = [cols.map((c) => q(c[1])).join(',')].concat(rows.map((r) => cols.map((c) => q(r[c[0]])).join(','))).join('\r\n');
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
-    a.download = 'ส่งเบิกอะไหล่แล้ว_' + new Date().toISOString().slice(0, 10) + '.csv';
+    a.download = (stage + ' ' + stageLabel()).replace(/[\s.]+/g, '_') + '_' + new Date().toISOString().slice(0, 10) + '.csv';
     a.click();
   }
 
@@ -939,7 +1073,7 @@
   }
 
   function openWms() {
-    if (!SELECTED.size || wmsOpen) return;
+    if (!SELECTED.size || wmsOpen || !canPick()) return;
     wmsOpen = true; wmsDone = false;
     const s = pickSummary_(selectedTickets());
     $('wSum').textContent = fmt(s.tickets) + ' Ticket · ' + fmt(s.codes) + ' รหัส · ' + fmt(s.pieces) + ' ชิ้น';
@@ -1017,7 +1151,8 @@
   function refilter() { page = 1; render(); }
   ['fType', 'fAbbr', 'fProvince', 'fSales'].forEach((id) => $(id).addEventListener('change', refilter));
   ['fDays', 'fText'].forEach((id) => $(id).addEventListener('input', refilter));
-  $('btnClear').addEventListener('click', () => { FILTER_IDS.forEach((id) => { $(id).value = ''; }); ageIdx = -1; refilter(); });
+  $('btnClear').addEventListener('click', () => { FILTER_IDS.forEach((id) => { $(id).value = ''; }); ageIdx = -1; wmsFilter = ''; refilter(); });
+  $('wmsSeg').addEventListener('click', (e) => { const b = e.target.closest('button[data-wms]'); if (b) { wmsFilter = b.dataset.wms; refilter(); } });
   $('btnReload').addEventListener('click', load);
   $('btnCsv').addEventListener('click', downloadCsv);
   $('btnWms').addEventListener('click', openWms);
@@ -1037,6 +1172,14 @@
     }
   });
   $('strip').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) { $('fType').value = b.dataset.type; refilter(); } });
+  $('stageTabs').addEventListener('click', (e) => { const b = e.target.closest('button[data-stage]'); if (b) setStage(b.dataset.stage); });
+  $('stageTabs').addEventListener('keydown', (e) => {   // ← → สลับแท็บ
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    const i = STAGES.findIndex((s) => s.key === stage), n = STAGES.length;
+    const next = STAGES[(i + (e.key === 'ArrowRight' ? 1 : n - 1)) % n].key;
+    e.preventDefault(); setStage(next); $('tab-' + next).focus();
+  });
+  window.addEventListener('hashchange', () => setStage(stageFromHash(), true));
   $('age').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
     const i = Number(b.dataset.i); ageIdx = ageIdx === i ? -1 : i; refilter();

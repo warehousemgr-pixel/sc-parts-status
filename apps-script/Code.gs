@@ -1,7 +1,7 @@
 /**
  * Web App สถานะ "ส่งเบิกอะไหล่แล้ว" (SC) — ดึงจาก API Data Center EM
  *
- * ดึงเฉพาะเคสที่สถานะปัจจุบันคือ "ส่งเบิกอะไหล่แล้ว" (ทุกประเภท) ทุก 15 นาที
+ * ดึงเคสที่สถานะปัจจุบันคือ 3. ส่งเบิกอะไหล่แล้ว / 3.1 ไม่มีอะไหล่ / 3.3 ส่งพ่นสี (ดู STAGES, ทุกประเภท) ทุก 15 นาที
  * จับคู่สาขากับชีต "Data ลูกค้า" (ชื่อย่อ / จังหวัด / เซลล์) แล้วเขียนทับชีต snapshot
  * หน้าเว็บ (Index.html) อ่านจากชีต snapshot
  *
@@ -15,8 +15,14 @@
 
 const BASE_URL = 'https://api.emmotor.co.th';
 const WMS_BASE_URL = 'https://wms-dc.vercel.app';
-const TARGET_STATUS_KEYWORD = 'ส่งเบิกอะไหล่แล้ว';
-const FALLBACK_STATUS = '3. ส่งเบิกอะไหล่แล้ว';   // ใช้เมื่ออ่าน status_list ไม่ได้
+// สถานะที่ดึงมาแสดง (แต่ละตัว = หนึ่งแท็บในหน้าเว็บ) — จับคู่ชื่อสถานะด้วย keyword (ตรวจชื่อจริงด้วย probeTypes)
+// fallback = ชื่อสถานะที่ใช้เมื่อหาใน status_list ไม่เจอ · ลำดับสำคัญ: ตัวแรกที่ keyword ตรงชนะ
+const STAGES = [
+  { key: '3', label: 'ส่งเบิกอะไหล่แล้ว', keyword: 'ส่งเบิกอะไหล่แล้ว', fallback: '3. ส่งเบิกอะไหล่แล้ว' },
+  { key: '3.1', label: 'ไม่มีอะไหล่', keyword: 'ไม่มีอะไหล่', fallback: '3.1 ไม่มีอะไหล่' },
+  { key: '3.3', label: 'ส่งพ่นสี', keyword: 'พ่นสี', fallback: '3.3 ส่งพ่นสี' },
+];
+const PICK_STAGE = '3';   // สร้างใบเบิก WMS ได้เฉพาะเคสใน stage นี้ (แท็บอื่นดูอย่างเดียว)
 
 // ค่า type จาก API → ชื่อที่แสดง (ถ้า probeTypes พบค่าอื่น ให้เพิ่มตรงนี้)
 const TYPE_LABELS = { claim: 'เคลม', repair: 'ซ่อม', order: 'ส่งอะไหล่' };
@@ -35,7 +41,7 @@ const CLAIM_ID_CHUNK = 500;
 const SNAPSHOT_COLUMNS = [
   'claim_id', 'type', 'abbr', 'branch_name', 'dealer_name', 'province', 'sales',
   'problem_category', 'problem_subcategory', 'current_status', 'current_status_at',
-  'created_at', 'parts_count', 'parts', 'to_no', 'parts_json', 'wms_pk', 'wms_slip_id',
+  'created_at', 'parts_count', 'parts', 'to_no', 'parts_json', 'wms_pk', 'wms_slip_id', 'stage',
 ];
 
 // ================================================================ auth / http
@@ -306,6 +312,13 @@ function toNumbersByClaim_(history) {
   return by;
 }
 
+// ชื่อสถานะ → key ของ STAGES ตัวแรกที่ keyword ตรง · ไม่ตรงเลย = ''
+function stageOf_(status) {
+  const s = String(status === null || status === undefined ? '' : status);
+  for (let i = 0; i < STAGES.length; i++) if (s.indexOf(STAGES[i].keyword) >= 0) return STAGES[i].key;
+  return '';
+}
+
 // รวม claims + parts + ไฟล์ชื่อย่อ → { rows: แถวของ snapshot, unmatched: [{branch_name, dealer_name, count}] }
 // จับคู่ด้วย branch_name ก่อน ถ้าไม่พบลอง dealer_name; ไม่พบทั้งคู่ = ไม่แสดงในหน้าเว็บ
 function buildSnapshotRows_(claims, parts, customerMap, toByClaim, linkByClaim) {
@@ -316,7 +329,8 @@ function buildSnapshotRows_(claims, parts, customerMap, toByClaim, linkByClaim) 
   const rows = [];
   const unmatched = {};
   (claims || []).forEach((c) => {
-    if (String(c.current_status || '').indexOf(TARGET_STATUS_KEYWORD) < 0) return;
+    const stage = stageOf_(c.current_status);
+    if (!stage) return;
     const cust = customerMap[normName_(c.branch_name)] || customerMap[normName_(c.dealer_name)];
     if (!cust) {
       const k = normName_(c.branch_name) + '|' + normName_(c.dealer_name);
@@ -343,6 +357,7 @@ function buildSnapshotRows_(claims, parts, customerMap, toByClaim, linkByClaim) 
       parts_json: partJson[c.claim_id] || '[]',
       wms_pk: (linkByClaim[c.claim_id] || {}).doc_no || '',
       wms_slip_id: linkByClaim[c.claim_id] && linkByClaim[c.claim_id].slip_id != null ? String(linkByClaim[c.claim_id].slip_id) : '',
+      stage: stage,
     });
   });
   const list = Object.keys(unmatched).map((k) => unmatched[k]).sort((a, b) => b.count - a.count);
@@ -413,14 +428,24 @@ function datasetInfo_() {
   return { me: me, info: info };
 }
 
+// ชื่อสถานะทั้งหมดที่ต้องดึง (ทุก stage) · stage ที่หาใน status_list ไม่เจอ ใช้ fallback ของมัน
 function targetStatuses_(info) {
-  if (!info['service.status_list']) return [FALLBACK_STATUS];
-  const names = {};
-  fetchAllPages_('service.status_list', {}).forEach((s) => {
-    if (String(s.status || '').indexOf(TARGET_STATUS_KEYWORD) >= 0) names[s.status] = true;
+  const all = info['service.status_list'] ? fetchAllPages_('service.status_list', {}).map((s) => String(s.status || '')) : [];
+  return statusesForStages_(all);
+}
+
+// pure: รายชื่อสถานะจาก status_list → ชื่อที่ตรงกับ STAGES (ไม่ซ้ำ) + fallback ของ stage ที่ไม่เจอ
+function statusesForStages_(allStatuses) {
+  const names = [];
+  const found = {};
+  (allStatuses || []).forEach((s) => {
+    const k = stageOf_(s);
+    if (!k || names.indexOf(s) >= 0) return;
+    names.push(s);
+    found[k] = true;
   });
-  const list = Object.keys(names);
-  return list.length ? list : [FALLBACK_STATUS];
+  STAGES.forEach((st) => { if (!found[st.key]) names.push(st.fallback); });
+  return names;
 }
 
 // หาเลขเอกสารในค่าหนึ่งช่อง แล้วคืน "รูปร่าง" (ตัวเลขเป็น #) เช่น TO-12345 → TO-##### — ไม่คืนข้อความจริง
@@ -451,14 +476,23 @@ function probeTypes() {
     fetchAllPages_('service.status_list', {}).forEach((s) => Logger.log(s.type + ' | ' + s.status));
   }
   const statuses = targetStatuses_(x.info);
-  Logger.log('สถานะเป้าหมาย: ' + statuses.join(' , '));
+  Logger.log('--- สถานะที่จับคู่ได้ต่อแท็บ (ถ้าเป็นชื่อ fallback แปลว่าหาใน status_list ไม่เจอ → แก้ keyword ใน STAGES) ---');
+  STAGES.forEach((st) => {
+    const names = statuses.filter((s) => stageOf_(s) === st.key);
+    Logger.log(st.key + ' ' + st.label + ' (keyword "' + st.keyword + '"): ' + (names.join(' , ') || '-') +
+      (names.length === 1 && names[0] === st.fallback ? '  ← fallback' : ''));
+  });
   const claims = fetchAllPages_('service.claims', { current_status: statuses.join(',') });
   const count = {};
+  const perStage = {};
   claims.forEach((c) => {
     const k = 'type=' + c.type + ' | claim_type=' + c.claim_type + ' | status=' + c.current_status;
     count[k] = (count[k] || 0) + 1;
+    const sk = stageOf_(c.current_status) || '?';
+    perStage[sk] = (perStage[sk] || 0) + 1;
   });
-  Logger.log('--- เคสสถานะเป้าหมาย ' + claims.length + ' ใบ ---');
+  Logger.log('--- เคสสถานะเป้าหมาย ' + claims.length + ' ใบ · ต่อแท็บ: ' +
+    STAGES.map((st) => st.key + ' = ' + (perStage[st.key] || 0)).join(' · ') + ' ---');
   Object.keys(count).sort().forEach((k) => Logger.log(count[k] + '  ' + k));
 }
 
@@ -477,10 +511,10 @@ function probeTO() {
     if (hint.length) Logger.log('   ↳ ชื่อน่าสนใจ: ' + hint.join(', '));
   });
 
-  const statuses = targetStatuses_(x.info);
+  const statuses = targetStatuses_(x.info).filter((s) => stageOf_(s) === PICK_STAGE);
   const claims = fetchAllPages_('service.claims', { current_status: statuses.join(',') }).slice(0, SAMPLE);
   const ids = claims.map((c) => c.claim_id);
-  Logger.log('=== 2) สแกน ' + ids.length + ' เคสสถานะ "' + TARGET_STATUS_KEYWORD + '" ===');
+  Logger.log('=== 2) สแกน ' + ids.length + ' เคสสถานะ "' + statuses.join(' , ') + '" ===');
 
   const toHits = {}, docHits = {};
   const add = (bag, key, shape, id) => {
@@ -598,6 +632,7 @@ function refreshSnapshotRun_() {
     ['statuses', statuses.join(' , ')],
     ['claims_from_api', String(claims.length)],
     ['shown', String(result.rows.length)],
+    ['shown_by_stage', STAGES.map((st) => st.key + ': ' + result.rows.filter((r) => r.stage === st.key).length).join(' · ')],
     ['with_to_no', String(result.rows.filter((r) => r.to_no).length)],
     ['with_wms_pk', String(result.rows.filter((r) => r.wms_pk).length)],
     ['wms_links', wmsLinks],
@@ -815,7 +850,8 @@ function createWmsPickSlip(req) {
     const rowNo = {};   // claim_id → เลขแถวในชีต (1-based)
     rows.forEach((r, i) => { rowNo[r.claim_id] = i + 2; });
 
-    const pick = buildPickRequest_(ids, rows);
+    // เบิกได้เฉพาะเคสใน PICK_STAGE (แถวเก่าที่ยังไม่มีคอลัมน์ stage = stage 3) · สถานะอื่นตกเป็น missing
+    const pick = buildPickRequest_(ids, rows.filter((r) => !r.stage || r.stage === PICK_STAGE));
     if (pick.missing.length || pick.empty.length || pick.linked.length || pick.invalid_qty.length || pick.blocked.length) {
       return { ok: false, error: 'มี Ticket ที่สร้างใบไม่ได้ กรุณาตรวจรายการ',
         missing: pick.missing, empty: pick.empty, duplicates: pick.linked, invalid_qty: pick.invalid_qty, blocked: pick.blocked };
@@ -914,6 +950,8 @@ function sharedClientCode_() {
     'const AGE_BUCKETS = ' + JSON.stringify(AGE_BUCKETS.map((b) => [b[0], b[1], b[2] === Infinity ? 1e9 : b[2]])) + ';',
     'const TYPE_ORDER = ' + JSON.stringify(TYPE_ORDER) + ';',
     'const OVERDUE_DAYS = ' + OVERDUE_DAYS + ';',
+    'const STAGES = ' + JSON.stringify(STAGES.map((s) => ({ key: s.key, label: s.label }))) + ';',
+    'const PICK_STAGE = ' + JSON.stringify(PICK_STAGE) + ';',
     pickSummary_.toString(),
     'const WMS_BASE_URL = ' + JSON.stringify(WMS_BASE_URL) + ';'].join('\n');
 }

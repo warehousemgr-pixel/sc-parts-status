@@ -1,6 +1,6 @@
 # CLAUDE.md — สถานะส่งเบิก SC
 
-Dashboard เคส EMTogether ที่สถานะปัจจุบันคือ **"3. ส่งเบิกอะไหล่แล้ว"** (เคลม / ซ่อม / ส่งอะไหล่) สำหรับทีมคลัง/SC
+Dashboard เคส EMTogether ที่สถานะปัจจุบันคือ **"3. ส่งเบิกอะไหล่แล้ว" / "3.1 ไม่มีอะไหล่" / "3.3 ส่งพ่นสี"** (แยกแท็บ · เคลม / ซ่อม / ส่งอะไหล่) สำหรับทีมคลัง/SC
 หน้าเว็บสาธารณะ: https://warehousemgr-pixel.github.io/sc-parts-status/ · repo: `warehousemgr-pixel/sc-parts-status`
 
 ## กติกาการทำงานกับเจ้าของโปรเจกต์
@@ -23,6 +23,7 @@ doPost └─ {action:createWmsPickSlip,…} (text/plain JSON) ← GitHub Pages 
 ```
 - **ไม่มี backend อื่น** — Apps Script คือ server ตัวเดียว · ไม่มี npm/package.json ใช้ Node ล้วนแค่ทดสอบ/สร้างไฟล์
 - ตาราง API ที่ใช้: `service.claims` (กรอง `current_status`), `service.claim_parts`, `service.status_list`, `service.claim_status_history`
+- สถานะที่ดึง = `STAGES` ใน Code.gs (key/label/keyword/fallback) · `stageOf_` จับคู่ชื่อสถานะ→key ด้วย keyword (ตัวแรกที่ตรงชนะ) · `statusesForStages_` เลือกชื่อจาก `status_list` + fallback ของ stage ที่ไม่เจอ · snapshot มีคอลัมน์ `stage` (แถวไม่มี stage = '3') · หน้าเว็บกรอง ROWS ตามแท็บ (`#3.1` ใน URL) · meta `shown_by_stage` · แท็บ 3 มีปุ่มกรอง `wmsSeg` (`wmsFilter`: '' / 'none' / 'has' ตาม `wms_pk`) อยู่ใน `filtered()` (`skip==='wms'` ใช้นับตัวเลขบนปุ่ม) · แท็บ 3.1 (`MISSING_STAGE`) ใช้คอลัมน์ `TICKET_COLS_MISSING`: ไม่มีสาขา/จังหวัด/จำนวนอะไหล่ แต่มี "รหัสที่ไม่มีอะไหล่" จาก `partCodes()` (ทุกรหัสของเคส ตัดรหัส X — API ไม่มีช่องบอกว่ารหัสไหนขาด) · สร้างใบเบิก WMS ได้เฉพาะ `PICK_STAGE` ('3') ทั้งหน้าเว็บ (`canPick()`) และฝั่งเซิร์ฟเวอร์ (`createWmsPickSlip` กรองแถวก่อน `buildPickRequest_` → สถานะอื่นเป็น `missing`) — สเปก: `design/2026-12-14-stage-tabs-design.md`
 - เลข TO มาจากช่อง `quotation_no` ใน `claim_status_history` (regex `\bTO\d{4,}\b`) — ดู `toNumbersByClaim_`
 - จับคู่สาขา: `branch_name` ก่อน ไม่พบใช้ `dealer_name` กับชีต `Data ลูกค้า` (`ชื่อสาขา|ชื่อย่อ|จังหวัด|เซลล์`) — ไม่พบ = ไม่แสดง แต่ลงชีต `ไม่พบในไฟล์`
 
