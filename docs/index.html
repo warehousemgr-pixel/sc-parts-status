@@ -482,7 +482,7 @@ function maskContact_(s) {
 const AGE_BUCKETS = [["0–3 วัน",0,3],["4–7 วัน",4,7],["8–14 วัน",8,14],["15–30 วัน",15,30],["มากกว่า 30 วัน",31,1000000000]];
 const TYPE_ORDER = ["เคลม","ซ่อม","ส่งอะไหล่"];
 const OVERDUE_DAYS = 7;
-const STAGES = [{"key":"3","label":"ส่งเบิกอะไหล่แล้ว"},{"key":"3.1","label":"ไม่มีอะไหล่"},{"key":"3.3","label":"ส่งพ่นสี"}];
+const STAGES = [{"key":"3","label":"ส่งเบิกอะไหล่แล้ว"},{"key":"3.1","label":"ไม่มีอะไหล่"},{"key":"3.3","label":"รอพ่นสี"}];
 const PICK_STAGE = "3";
 function pickSummary_(tickets) {
   const codes = {};

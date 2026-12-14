@@ -74,8 +74,9 @@ t('buildSnapshotRows_ จับคู่ branch/dealer, ตัดที่ไม
 
 t('stageOf_ แยก 3 / 3.1 / 3.3 ไม่ชนกัน', () => {
   assert.strictEqual(A.stageOf_('3. ส่งเบิกอะไหล่แล้ว'), '3');
-  assert.strictEqual(A.stageOf_('3.1 ไม่มีอะไหล่'), '3.1');
-  assert.strictEqual(A.stageOf_('3.3 ส่งพ่นสี'), '3.3');
+  assert.strictEqual(A.stageOf_('3.1) ไม่มีอะไหล่'), '3.1');
+  assert.strictEqual(A.stageOf_('3.3) รอพ่นสี'), '3.3');
+  assert.strictEqual(A.stageOf_('3.4) รอพ่นสี'), '3.3');   // 3.4 รวมในแท็บ 3.3
   assert.strictEqual(A.stageOf_('3.2 รออะไหล่จากโรงงาน'), '');
   assert.strictEqual(A.stageOf_('4. ได้รับอะไหล่แล้ว'), '');
   assert.strictEqual(A.stageOf_(null), '');
@@ -83,13 +84,13 @@ t('stageOf_ แยก 3 / 3.1 / 3.3 ไม่ชนกัน', () => {
 });
 t('statusesForStages_ ใช้ชื่อจาก status_list และ fallback เฉพาะ stage ที่ไม่เจอ', () => {
   const s = A.statusesForStages_(['1. รอตรวจสอบ', '3. ส่งเบิกอะไหล่แล้ว', '3.1 ไม่มีอะไหล่ในคลัง', '3. ส่งเบิกอะไหล่แล้ว']);
-  assert.deepStrictEqual(Array.from(s), ['3. ส่งเบิกอะไหล่แล้ว', '3.1 ไม่มีอะไหล่ในคลัง', '3.3 ส่งพ่นสี']);
+  assert.deepStrictEqual(Array.from(s), ['3. ส่งเบิกอะไหล่แล้ว', '3.1 ไม่มีอะไหล่ในคลัง', '3.3) รอพ่นสี']);
   assert.deepStrictEqual(Array.from(A.statusesForStages_([])), Array.from(A.STAGES.map((x) => x.fallback)));
 });
 t('buildSnapshotRows_ เก็บเคส 3.1 / 3.3 พร้อม stage', () => {
   const m = A.buildCustomerMap_(sheet);
   const mk = (id, st) => ({ claim_id: id, type: 'claim', current_status: st, branch_name: 'โฮมโปร ทดสอบ' });
-  const r = A.buildSnapshotRows_([mk(1, '3. ส่งเบิกอะไหล่แล้ว'), mk(2, '3.1 ไม่มีอะไหล่'), mk(3, '3.3 ส่งพ่นสี'), mk(4, '4. ได้รับอะไหล่แล้ว')], [], m);
+  const r = A.buildSnapshotRows_([mk(1, '3. ส่งเบิกอะไหล่แล้ว'), mk(2, '3.1) ไม่มีอะไหล่'), mk(3, '3.3) รอพ่นสี'), mk(4, '4. ได้รับอะไหล่แล้ว')], [], m);
   assert.deepStrictEqual(Array.from(r.rows.map((x) => x.claim_id + ':' + x.stage)), ['1:3', '2:3.1', '3:3.3']);
 });
 

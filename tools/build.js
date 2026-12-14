@@ -35,9 +35,9 @@ abbrs.forEach(([abbr, count]) => {
       const i = line.lastIndexOf(' ×'), head = line.slice(0, i), sp = head.indexOf(' ');
       return { code: head.slice(0, sp), name: head.slice(sp + 1), qty: Number(line.slice(i + 2)) };
     });
-    // แท็บสถานะ: ~1 ใน 6 เคส = 3.1 ไม่มีอะไหล่ · ~1 ใน 9 = 3.3 ส่งพ่นสี · ที่เหลือ = 3 ส่งเบิกอะไหล่แล้ว
+    // แท็บสถานะ: ~1 ใน 6 เคส = 3.1 ไม่มีอะไหล่ · ~1 ใน 9 = 3.3 รอพ่นสี · ที่เหลือ = 3 ส่งเบิกอะไหล่แล้ว
     const stage = rows.length % 6 === 5 ? '3.1' : rows.length % 9 === 7 ? '3.3' : '3';
-    const status = { '3': '3. ส่งเบิกอะไหล่แล้ว', '3.1': '3.1 ไม่มีอะไหล่', '3.3': '3.3 ส่งพ่นสี' }[stage];
+    const status = { '3': '3. ส่งเบิกอะไหล่แล้ว', '3.1': '3.1) ไม่มีอะไหล่', '3.3': '3.3) รอพ่นสี' }[stage];
     const hasSlip = stage === '3' && rows.length % 5 === 4;   // ~1 ใน 5 เคส (แท็บ 3) มีใบเบิก WMS แล้ว
     rows.push({
       claim_id: String(id += 7 + rnd(40)),
